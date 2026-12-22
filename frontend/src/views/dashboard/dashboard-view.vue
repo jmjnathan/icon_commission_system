@@ -9,7 +9,10 @@ import {
 } from "vue";
 import AppLayout from "../../components/layout/sidebar-app-layout.vue";
 import { useCommission } from "../../composables/commission/useCommission.ts";
-import NotificationComponent from "../../components/notification/notification-component.vue";
+import NotificationComponent, {
+  type Reminder,
+} from "../../components/notification/notification-component.vue";
+import { formatRupiah } from "../../utils/format";
 import DataTablesComponent from "../../components/tables/data-tables-component.vue";
 import {
   Eye,
@@ -25,6 +28,9 @@ import {
 import { useToast } from "../../composables/etc/useToast.ts";
 import { useConfirm } from "../../composables/etc/useConfirm.ts";
 import CommissionDetailModal from "./modals/commission-detail-modal.vue";
+import ShippingModal from "./modals/shipping-modal.vue";
+import PaymentModal from "../transaction/commission/payment-modal.vue";
+import { remainingAmount, totalPaid } from "../../utils/payment";
 import PaginationComponent from "../../components/pagination/pagination-component.vue";
 import { useCashOut } from "../../composables/useCashout.ts";
 import ProductionCalendar from "../../components/date/producttion-calendar.vue";
@@ -60,10 +66,9 @@ const isFinanceLoading = computed(
   () => isLoading.value || isLoadingCashOut.value
 );
 
+// Sama dengan Laporan Keuangan: yang dihitung adalah uang yang sudah diterima.
 const totalIncome = computed(() =>
-  commissions.value
-    .filter((c) => c.status === "completed" || c.status === "delivered")
-    .reduce((sum, c) => sum + (c.total_price || 0), 0)
+  commissions.value.reduce((sum, c) => sum + totalPaid(c), 0)
 );
 
 const totalExpense = computed(() =>
@@ -138,8 +143,15 @@ const toast = useToast();
 const { confirm } = useConfirm();
 
 const ongoingCommissions = computed(() =>
-  commissions.value.filter((c) => c.status !== "delivered")
+  commissions.value.filter(
+    (c) => c.status !== "delivered" && c.status !== "cancelled"
+  )
 );
+
+const paginatedOngoing = computed(() => {
+  const start = (currentPage.value - 1) * perPage.value;
+  return ongoingCommissions.value.slice(start, start + perPage.value);
+});
 
 const statusFlow = ["pending", "in_progress", "completed", "delivered"];
 const statusLabel: Record<string, string> = {
@@ -155,13 +167,20 @@ function nextStatus(current: string) {
   return statusFlow[idx + 1];
 }
 
+// Menandai dikirim sekaligus mengisi kurir dan resi.
+const shippingCommission = ref<any>(null);
+const showShippingModal = ref(false);
+
 async function handleAdvanceStatus(item: any) {
-  console.log("handleAdvanceStatus dipanggil", item);
   const next = nextStatus(item.status);
-  console.log("next status:", next);
   if (!next) return;
 
-  console.log("sebelum confirm() dipanggil");
+  if (next === "delivered") {
+    shippingCommission.value = item;
+    showShippingModal.value = true;
+    return;
+  }
+
   const confirmed = await confirm({
     title: "Ubah Status Komisi",
     message: `Ubah status komisi #${item.id} (${item.client?.name}) dari "${
@@ -169,7 +188,6 @@ async function handleAdvanceStatus(item: any) {
     }" menjadi "${statusLabel[next]}"?`,
     confirmLabel: "Ya, Ubah",
   });
-  console.log("setelah confirm(), hasilnya:", confirmed);
 
   if (!confirmed) return;
 
@@ -234,27 +252,59 @@ function detailSummary(c: any) {
 }
 
 function daysUntil(dateStr: string) {
-  const diff = new Date(dateStr).getTime() - new Date().getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  // Dibandingkan per tanggal, bukan per jam: deadline hari ini = 0.
+  const [year, month, day] = dateStr.slice(0, 10).split("-").map(Number);
+  const now = new Date();
+  return Math.round(
+    (Date.UTC(year, month - 1, day) -
+      Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) /
+      (1000 * 60 * 60 * 24)
+  );
 }
 
-const urgentItems = computed(() =>
-  commissions.value
+function deadlineText(days: number) {
+  if (days < 0) return `deadline lewat ${-days} hari`;
+  if (days === 0) return "deadline hari ini";
+  return `deadline ${days} hari lagi`;
+}
+
+// Deadline yang sudah lewat paling atas, lalu tagihan pesanan yang ikonnya
+// sudah selesai tapi belum lunas.
+const reminders = computed<Reminder[]>(() => {
+  const label = (c: any) =>
+    `#${c.id} ${c.client?.name ?? "-"} (${subjectSummary(c)})`;
+
+  const deadlines = commissions.value
     .filter(
       (c) =>
-        c.status !== "delivered" &&
-        daysUntil(c.deadline) <= 14 &&
-        daysUntil(c.deadline) >= 0
+        (c.status === "pending" || c.status === "in_progress") &&
+        daysUntil(c.deadline) <= 14
     )
     .sort((a, b) => daysUntil(a.deadline) - daysUntil(b.deadline))
     .map((c) => ({
-      id: c.id,
-      clientName: c.client?.name ?? "-",
-      subject: subjectSummary(c),
-      daysLeft: daysUntil(c.deadline),
-      status: c.status,
-    }))
-);
+      key: `deadline-${c.id}`,
+      commissionId: c.id,
+      type: "deadline" as const,
+      title: label(c),
+      message: deadlineText(daysUntil(c.deadline)),
+    }));
+
+  const payments = commissions.value
+    .filter(
+      (c) =>
+        (c.status === "completed" || c.status === "delivered") &&
+        remainingAmount(c) > 0
+    )
+    .map((c) => ({
+      key: `payment-${c.id}`,
+      commissionId: c.id,
+      type: "payment" as const,
+      title: label(c),
+      message: `belum lunas, sisa ${formatRupiah(remainingAmount(c))}`,
+    }));
+
+  return [...deadlines, ...payments];
+});
 // Header tabel
 interface Column {
   key: string;
@@ -273,8 +323,12 @@ const columns: Column[] = [
 const showDetailModal = ref(false);
 const selectedCommission = ref<any>(null);
 
+function openReminder(id: number) {
+  const commission = commissions.value.find((c) => c.id === id);
+  if (commission) openDetailModal(commission);
+}
+
 function openDetailModal(item: any) {
-  console.log("Data commission yang dibuka:", item);
   selectedCommission.value = item;
   showDetailModal.value = true;
 }
@@ -286,6 +340,7 @@ const topSubjects = computed(() => {
   const counts: Record<string, number> = {};
 
   commissions.value.forEach((c) => {
+    if (c.status === "cancelled") return;
     c.items?.forEach((item: any) => {
       const name = item.saint?.name;
       if (!name) return;
@@ -361,11 +416,11 @@ onBeforeUnmount(() => {
 const showPaymentModal = ref(false);
 
 function handleAddPayment(commission: any) {
+  showDetailModal.value = false;
   selectedCommission.value = commission;
   showPaymentModal.value = true;
 }
 
-console.log("comission", commissions);
 </script>
 
 <template>
@@ -393,7 +448,7 @@ console.log("comission", commissions);
     </div>
 
     <!-- Perhatian Khusus -->
-    <NotificationComponent :items="urgentItems" />
+    <NotificationComponent :items="reminders" @open="openReminder" />
 
     <h2 class="text-md font-semibold text-[#3A2E1F] mt-2">
       Monitoring Pemasukan
@@ -497,7 +552,7 @@ console.log("comission", commissions);
       <div class="overflow-x-auto">
         <DataTablesComponent
           :columns="columns"
-          :items="ongoingCommissions"
+          :items="paginatedOngoing"
           :is-loading="isLoading"
           empty-message="Tidak ada pesanan yang sedang berlangsung."
           row-key="id"
@@ -607,4 +662,15 @@ console.log("comission", commissions);
     :commission="selectedCommission"
     @hide="showDetailModal = false"
     @add-payment="handleAddPayment" />
+  <ShippingModal
+    :visible="showShippingModal"
+    :commission="shippingCommission"
+    @hide="showShippingModal = false" />
+  <PaymentModal
+    :visible="showPaymentModal"
+    :commission-id="selectedCommission?.id ?? null"
+    :remaining-amount="
+      selectedCommission ? remainingAmount(selectedCommission) : 0
+    "
+    @hide="showPaymentModal = false" />
 </template>

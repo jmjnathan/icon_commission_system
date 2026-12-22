@@ -1,45 +1,49 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { AlertTriangle, X } from "lucide-vue-next";
+import { AlertTriangle, Wallet, X } from "lucide-vue-next";
 
-interface UrgentItem {
-  id: number;
-  clientName: string;
-  subject: string;
-  daysLeft: number;
-  status: string;
+export interface Reminder {
+  key: string;
+  commissionId: number;
+  type: "deadline" | "payment";
+  title: string;
+  message: string;
 }
 
-const props = defineProps<{
-  items: UrgentItem[];
-}>();
+const props = defineProps<{ items: Reminder[] }>();
+const emit = defineEmits<{ open: [commissionId: number] }>();
 
-const dismissedIds = ref<Set<number>>(new Set());
+const VISIBLE_LIMIT = 5;
+const dismissedKeys = ref<Set<string>>(new Set());
+const showAll = ref(false);
 
+const activeItems = computed(() =>
+  props.items.filter((item) => !dismissedKeys.value.has(item.key))
+);
 const visibleItems = computed(() =>
-  props.items.filter((item) => !dismissedIds.value.has(item.id))
+  showAll.value ? activeItems.value : activeItems.value.slice(0, VISIBLE_LIMIT)
 );
 
-function dismiss(id: number) {
-  dismissedIds.value.add(id);
-  dismissedIds.value = new Set(dismissedIds.value);
+function dismiss(key: string) {
+  dismissedKeys.value = new Set([...dismissedKeys.value, key]);
 }
 
 function dismissAll() {
-  dismissedIds.value = new Set(props.items.map((i) => i.id));
+  dismissedKeys.value = new Set(props.items.map((item) => item.key));
 }
 </script>
 
 <template>
   <div
-    v-if="visibleItems.length > 0"
+    v-if="activeItems.length > 0"
     class="bg-white border border-[#D9534F]/30 rounded-xl p-4 mb-8">
     <div class="flex items-center justify-between mb-3">
-      <h3 class="flex items-center gap-2 text-sm font-semibold text-[#B23A32]">
-        Reminder
+      <h3 class="text-sm font-semibold text-[#B23A32]">
+        Pengingat ({{ activeItems.length }})
       </h3>
       <button
-        v-if="visibleItems.length > 1"
+        v-if="activeItems.length > 1"
+        type="button"
         @click="dismissAll"
         class="text-xs text-[#8A7A5C] hover:text-[#3A2E1F] transition">
         Tutup semua
@@ -49,25 +53,42 @@ function dismissAll() {
     <ul class="space-y-2">
       <li
         v-for="item in visibleItems"
-        :key="item.id"
-        class="flex items-start justify-between gap-3 text-sm text-[#3A2E1F] bg-[#D9534F]/5 rounded-lg px-3 py-2">
-        <div class="flex items-start gap-2">
-          <AlertTriangle :size="14" class="mt-0.5 shrink-0 text-[#B23A32]" />
-          <span>
-            Komisi ({{ item.clientName }} - {{ item.subject }}) tersisa
-            <strong>{{ item.daysLeft }} hari</strong> lagi. Status saat ini:
-            <span class="font-bold text-red-700">{{
-              item.status.toUpperCase()
-            }}</span>
-          </span>
-        </div>
+        :key="item.key"
+        class="flex items-center justify-between gap-3 text-sm text-[#3A2E1F] rounded-lg px-3 py-2"
+        :class="item.type === 'deadline' ? 'bg-[#D9534F]/5' : 'bg-[#C9A24B]/10'">
         <button
-          @click="dismiss(item.id)"
+          type="button"
+          @click="emit('open', item.commissionId)"
+          class="flex items-start gap-2 flex-1 text-left hover:underline">
+          <AlertTriangle
+            v-if="item.type === 'deadline'"
+            :size="14"
+            class="mt-0.5 shrink-0 text-[#B23A32]" />
+          <Wallet v-else :size="14" class="mt-0.5 shrink-0 text-[#8A6D1F]" />
+          <span>
+            {{ item.title }} — <strong>{{ item.message }}</strong>
+          </span>
+        </button>
+        <button
+          type="button"
+          @click="dismiss(item.key)"
           class="shrink-0 w-5 h-5 flex items-center justify-center rounded-full text-[#B23A32]/60 hover:text-[#B23A32] hover:bg-[#B23A32]/10 transition"
-          title="Tutup notifikasi ini">
+          aria-label="Tutup pengingat ini">
           <X :size="14" />
         </button>
       </li>
     </ul>
+
+    <button
+      v-if="activeItems.length > VISIBLE_LIMIT"
+      type="button"
+      @click="showAll = !showAll"
+      class="mt-3 text-xs font-medium text-[#7A1F2B] hover:underline">
+      {{
+        showAll
+          ? "Tampilkan sedikit"
+          : `Tampilkan ${activeItems.length - VISIBLE_LIMIT} lainnya`
+      }}
+    </button>
   </div>
 </template>

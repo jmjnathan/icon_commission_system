@@ -7,6 +7,7 @@ import {
   Calendar,
   Clock,
   Printer,
+  FileSpreadsheet,
 } from "lucide-vue-next";
 import AppLayout from "../../../components/layout/sidebar-app-layout.vue";
 import DataTablesComponent, {
@@ -14,6 +15,8 @@ import DataTablesComponent, {
 } from "../../../components/tables/data-tables-component.vue";
 import { useCashOut } from "../../../composables/useCashout";
 import { useCommission } from "../../../composables/commission/useCommission";
+import { remainingAmount } from "../../../utils/payment";
+import { downloadXlsx } from "../../../utils/xlsx";
 
 const { items: cashOuts, fetchAll: fetchCashOuts } = useCashOut();
 const { commissions, fetchAll: fetchCommissions } = useCommission();
@@ -58,11 +61,13 @@ function isInPeriod(dateStr: string) {
   );
 }
 
+// Pemasukan = uang yang benar-benar diterima, dicatat pada tanggal bayarnya
+// (termasuk DP untuk pesanan yang belum selesai).
 const incomeInPeriod = computed(() =>
-  commissions.value.filter(
-    (c) =>
-      (c.status === "completed" || c.status === "delivered") &&
-      isInPeriod(c.order_date)
+  commissions.value.flatMap((c) =>
+    (c.payments || [])
+      .filter((p) => isInPeriod(p.paid_at))
+      .map((payment) => ({ commission: c, payment }))
   )
 );
 
@@ -70,23 +75,21 @@ const expenseInPeriod = computed(() =>
   cashOuts.value.filter((e) => isInPeriod(e.date))
 );
 
-const totalIncome = computed(() => {
-  let sum = 0;
-  incomeInPeriod.value.forEach((c) => {
-    const paid = (c.payments || []).reduce((s, p) => s + p.amount, 0);
-    sum += paid;
-  });
-  return sum;
-});
+const totalIncome = computed(() =>
+  incomeInPeriod.value.reduce((sum, i) => sum + i.payment.amount, 0)
+);
 
-const totalOutstanding = computed(() => {
-  let sum = 0;
-  incomeInPeriod.value.forEach((c) => {
-    const paid = (c.payments || []).reduce((s, p) => s + p.amount, 0);
-    sum += Math.max(c.total_price - paid, 0);
-  });
-  return sum;
-});
+// Piutang = sisa tagihan pesanan periode ini yang sudah selesai dikerjakan.
+const totalOutstanding = computed(() =>
+  commissions.value
+    .filter(
+      (c) =>
+        (c.status === "completed" || c.status === "delivered") &&
+        isInPeriod(c.order_date)
+    )
+    .reduce((sum, c) => sum + remainingAmount(c), 0)
+);
+
 const totalExpense = computed(() =>
   expenseInPeriod.value.reduce((sum, e) => sum + e.amount, 0)
 );
@@ -121,17 +124,16 @@ interface Transaction {
 }
 
 const allTransactions = computed<Transaction[]>(() => {
-  const incomes: Transaction[] = incomeInPeriod.value.map((c) => {
-    const paid = (c.payments || []).reduce((s, p) => s + p.amount, 0);
-    return {
-      date: c.order_date,
+  const incomes: Transaction[] = incomeInPeriod.value.map(
+    ({ commission, payment }) => ({
+      date: payment.paid_at,
       type: "in",
-      description: `Komisi #${c.id} — ${c.client?.name}`,
+      description: `Komisi #${commission.id} — ${commission.client?.name}`,
       category: "Pemasukan Komisi",
-      amount: paid, // yang tercatat sebagai "amount" sekarang uang yang beneran masuk
-      paymentStatus: c.payment_status,
-    };
-  });
+      amount: payment.amount,
+      paymentStatus: commission.payment_status,
+    })
+  );
 
   const expenses: Transaction[] = expenseInPeriod.value.map((e) => ({
     date: e.date,
@@ -164,6 +166,59 @@ function formatDate(dateStr: string) {
 
 function formatRupiah(num: number) {
   return num.toLocaleString("id-ID");
+}
+
+function handleExportExcel() {
+  const month = monthOptions.find((m) => m.value === selectedMonth.value);
+  const period = `${month?.label} ${selectedYear.value}`;
+
+  downloadXlsx(
+    `Laporan Keuangan ${selectedYear.value}-${String(
+      selectedMonth.value
+    ).padStart(2, "0")}.xlsx`,
+    [
+      {
+        name: "Ringkasan",
+        widths: [32, 18],
+        boldRows: [0, 6, 8],
+        rows: [
+          ["Laporan Keuangan Dominic's Art"],
+          [`Periode ${period}`],
+          [],
+          ["Total pemasukan", totalIncome.value],
+          ["Total pengeluaran", totalExpense.value],
+          ["Piutang (belum lunas)", totalOutstanding.value],
+          ["Laba bersih", netProfit.value],
+          [],
+          ["Pengeluaran per kategori"],
+          ...expenseByCategory.value.map((c) => [c.category, c.total]),
+        ],
+      },
+      {
+        name: "Transaksi",
+        widths: [14, 44, 22, 14, 16, 16],
+        boldRows: [0],
+        rows: [
+          [
+            "Tanggal",
+            "Keterangan",
+            "Kategori",
+            "Status Bayar",
+            "Masuk",
+            "Keluar",
+          ],
+          ...allTransactions.value.map((t) => [
+            new Date(t.date),
+            t.description,
+            t.category,
+            paymentStatusLabel(t.paymentStatus),
+            t.type === "in" ? t.amount : null,
+            t.type === "out" ? t.amount : null,
+          ]),
+        ],
+      },
+    ]
+  );
 }
 
 function handlePrintReport() {
@@ -200,12 +255,20 @@ function paymentStatusLabel(status?: string) {
           Ringkasan kas masuk, kas keluar, dan laba rugi bulanan.
         </p>
       </div>
-      <button
-        @click="handlePrintReport"
-        class="flex items-center gap-2 px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] transition">
-        <Printer :size="16" />
-        Cetak Laporan
-      </button>
+      <div class="flex gap-3">
+        <button
+          @click="handleExportExcel"
+          class="flex items-center gap-2 px-4 py-2 text-[#7A1F2B] border border-[#7A1F2B]/40 text-sm font-medium rounded-lg hover:bg-[#7A1F2B]/5 transition">
+          <FileSpreadsheet :size="16" />
+          Export Excel
+        </button>
+        <button
+          @click="handlePrintReport"
+          class="flex items-center gap-2 px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] transition">
+          <Printer :size="16" />
+          Cetak Laporan
+        </button>
+      </div>
     </div>
 
     <!-- Pemilih Periode -->

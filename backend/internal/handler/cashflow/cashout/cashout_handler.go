@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/cashflow/cashout"
+	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 	usecase "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/cashflow/cashout"
 )
 
@@ -53,7 +54,7 @@ func (h *CashOutHandler) Update(c *gin.Context) {
 
 	item, err := h.usecase.Update(uint(id), req, username)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Data tidak ditemukan"})
+		handler.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": item})

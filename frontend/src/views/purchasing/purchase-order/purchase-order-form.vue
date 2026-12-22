@@ -10,17 +10,31 @@ import OverlayMenu from "../../../components/button/overlay-menu.vue";
 import {
   usePurchaseOrder,
   type PurchaseOrderItem,
+  type PurchaseOrderPayment,
   type Product,
 } from "../../../composables/purchasing/purchase-order/usePurchaseOrder.ts";
 
+import PurchasePaymentModal from "./purchase-payment-modal.vue";
+import { purchaseOrderStatus } from "./status";
+import { apiError, formatQuantity, toDateInput } from "../../../utils/format";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
 
 const route = useRoute();
 const router = useRouter();
 
-const { getById, getItems, create, update, submit, remove, searchProduct } =
-  usePurchaseOrder();
+const {
+  getById,
+  getItems,
+  create,
+  update,
+  submit,
+  pay,
+  close,
+  cancel,
+  remove,
+  searchProduct,
+} = usePurchaseOrder();
 
 const toast = useToast();
 const { confirm } = useConfirm();
@@ -39,7 +53,12 @@ const id = computed(() => {
 
 const isEditMode = computed(() => id.value !== null);
 
-const isComplete = ref(false);
+const status = ref("draft");
+const isPaid = ref(false);
+const isComplete = computed(() => status.value !== "draft");
+const hasReceived = computed(() =>
+  items.value.some((item) => item.received_quantity > 0)
+);
 
 const pageLoading = ref(false);
 const isSubmitting = ref(false);
@@ -103,10 +122,16 @@ const total = computed(() => {
 
 onMounted(async () => {
   if (!id.value) {
-    orderDate.value = new Date().toISOString().substring(0, 10);
+    orderDate.value = toDateInput();
 
     return;
   }
+
+  await loadDocument();
+});
+
+async function loadDocument() {
+  if (!id.value) return;
 
   pageLoading.value = true;
 
@@ -121,7 +146,8 @@ onMounted(async () => {
 
     items.value = orderItems;
 
-    isComplete.value = data.status === "ordered";
+    status.value = data.status;
+    isPaid.value = data.is_paid;
   } catch (err: any) {
     toast.error(
       err?.response?.data?.message ||
@@ -133,7 +159,7 @@ onMounted(async () => {
   } finally {
     pageLoading.value = false;
   }
-});
+}
 
 /* =========================
    PRODUCT SEARCH
@@ -287,6 +313,9 @@ function handleSaveItem() {
       unit_price: Number(itemUnitPrice.value),
       subtotal,
       remark: itemRemark.value.trim() || null,
+      unit: "",
+      is_stocked: true,
+      received_quantity: 0,
     });
   }
 
@@ -360,28 +389,30 @@ function validateHeader() {
    CREATE / UPDATE
 ========================= */
 
+function buildPayload() {
+  return {
+    document_no: documentNo.value.trim(),
+    vendor_name: vendorName.value.trim(),
+    order_date: orderDate.value,
+    remark: remark.value.trim() || null,
+    items: items.value.map((item) => ({
+      product_id: item.product_id,
+      product_name: item.product_name,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+      brand: item.brand,
+      remark: item.remark,
+    })),
+  };
+}
+
 async function handleCreate() {
   if (!validateHeader()) return;
 
   isSubmitting.value = true;
 
   try {
-    const payload = {
-      document_no: documentNo.value.trim(),
-      vendor_name: vendorName.value.trim(),
-      order_date: orderDate.value,
-      remark: remark.value.trim() || null,
-      items: items.value.map((item) => ({
-        product_id: item.product_id,
-        product_name: item.product_name,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        brand: item.brand,
-        remark: item.remark,
-      })),
-    };
-
-    const result = await create(payload);
+    const result = await create(buildPayload());
 
     toast.success("Pemesanan Bahan Baku berhasil dibuat.");
 
@@ -405,22 +436,7 @@ async function handleUpdate() {
   isSubmitting.value = true;
 
   try {
-    const payload = {
-      document_no: documentNo.value.trim(),
-      vendor_name: vendorName.value.trim(),
-      order_date: orderDate.value,
-      remark: remark.value.trim() || null,
-      items: items.value.map((item) => ({
-        product_id: item.product_id,
-        product_name: item.product_name,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        brand: item.brand,
-        remark: item.remark,
-      })),
-    };
-
-    await update(id.value, payload);
+    await update(id.value, buildPayload());
 
     toast.success("Pemesanan Bahan Baku berhasil diperbarui.");
   } catch (err: any) {
@@ -438,37 +454,95 @@ async function handleUpdate() {
    SUBMIT
 ========================= */
 
-async function handleSubmit() {
-  if (!id.value) return;
+const paymentMode = ref<"submit" | "pay">("submit");
+const showPaymentModal = ref(false);
 
-  if (!validateHeader()) return;
+function openPaymentModal(mode: "submit" | "pay") {
+  if (mode === "submit" && !validateHeader()) return;
 
-  const confirmed = await confirm({
-    title: "Submit Pemesanan Bahan Baku",
-    message:
-      "Setelah di-submit, Pemesanan Bahan Baku tidak dapat diedit lagi. Lanjutkan?",
-    confirmLabel: "Ya, Submit",
-  });
+  paymentMode.value = mode;
+  showPaymentModal.value = true;
+}
 
-  if (!confirmed) return;
-
+async function runAction(
+  action: () => Promise<void>,
+  success: string,
+  failure: string
+) {
   isSubmitting.value = true;
 
   try {
-    await submit(id.value);
-
-    isComplete.value = true;
-
-    toast.success("Pemesanan Bahan Baku berhasil di-submit.");
-  } catch (err: any) {
-    toast.error(
-      err?.response?.data?.message ||
-        err?.response?.data?.error ||
-        "Gagal submit Pemesanan Bahan Baku."
-    );
+    await action();
+    showPaymentModal.value = false;
+    toast.success(success);
+    await loadDocument();
+  } catch (err) {
+    toast.error(apiError(err, failure));
   } finally {
     isSubmitting.value = false;
   }
+}
+
+async function handlePaymentConfirm(payment: PurchaseOrderPayment | null) {
+  const documentId = id.value;
+  if (!documentId) return;
+
+  if (paymentMode.value === "pay") {
+    if (!payment) return;
+    await runAction(
+      () => pay(documentId, payment),
+      "Pembayaran dicatat di Arus Kas Keluar.",
+      "Gagal mencatat pembayaran."
+    );
+    return;
+  }
+
+  await runAction(
+    async () => {
+      // Simpan dulu supaya perubahan yang belum disimpan ikut ter-submit.
+      await update(documentId, buildPayload());
+      await submit(documentId, payment);
+    },
+    "Pemesanan Bahan Baku berhasil di-submit.",
+    "Gagal submit Pemesanan Bahan Baku."
+  );
+}
+
+async function handleCloseDocument() {
+  const documentId = id.value;
+  if (!documentId) return;
+
+  const confirmed = await confirm({
+    title: "Tutup Pemesanan",
+    message: "Sisa barang yang belum datang tidak akan ditunggu lagi. Lanjutkan?",
+    confirmLabel: "Ya, Tutup",
+  });
+  if (!confirmed) return;
+
+  await runAction(
+    () => close(documentId),
+    "Pemesanan ditutup.",
+    "Gagal menutup pemesanan."
+  );
+}
+
+async function handleCancelDocument() {
+  const documentId = id.value;
+  if (!documentId) return;
+
+  const confirmed = await confirm({
+    title: "Batalkan Pemesanan",
+    message: "Yakin ingin membatalkan pemesanan ini?",
+    confirmLabel: "Ya, Batalkan",
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  await runAction(
+    () => cancel(documentId),
+    "Pemesanan dibatalkan.",
+    "Gagal membatalkan pemesanan."
+  );
 }
 
 /* =========================
@@ -580,7 +654,7 @@ function formatCurrency(value: number) {
 
             <button
               type="button"
-              @click="handleSubmit"
+              @click="openPaymentModal('submit')"
               :disabled="isSubmitting"
               class="px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] disabled:opacity-50 transition">
               Submit
@@ -589,9 +663,43 @@ function formatCurrency(value: number) {
 
           <!-- COMPLETE -->
           <template v-else>
+            <button
+              v-if="status === 'ordered' && !hasReceived && !isPaid"
+              type="button"
+              @click="handleCancelDocument"
+              :disabled="isSubmitting"
+              class="px-4 py-2 text-sm font-medium text-[#B23A32] border border-[#D9CBB0] rounded-lg hover:bg-[#B23A32]/5 disabled:opacity-50 transition">
+              Batalkan
+            </button>
+
+            <button
+              v-if="status === 'ordered' && hasReceived"
+              type="button"
+              @click="handleCloseDocument"
+              :disabled="isSubmitting"
+              class="px-4 py-2 text-sm font-medium text-[#6B5D45] border border-[#D9CBB0] rounded-lg hover:bg-[#F8F4EC] disabled:opacity-50 transition">
+              Tutup Pemesanan
+            </button>
+
+            <button
+              v-if="!isPaid && status !== 'cancelled' && total > 0"
+              type="button"
+              @click="openPaymentModal('pay')"
+              :disabled="isSubmitting"
+              class="px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] disabled:opacity-50 transition">
+              Catat Pembayaran
+            </button>
+
             <span
+              v-if="isPaid"
               class="px-3 py-2 rounded-lg bg-[#4C8C5B]/10 text-[#4C8C5B] text-sm font-semibold">
-              COMPLETE
+              SUDAH DIBAYAR
+            </span>
+
+            <span
+              class="px-3 py-2 rounded-lg text-sm font-semibold"
+              :class="purchaseOrderStatus(status).badge">
+              {{ purchaseOrderStatus(status).label }}
             </span>
           </template>
         </div>
@@ -786,7 +894,12 @@ function formatCurrency(value: number) {
 
                   <!-- QTY -->
                   <td class="px-4 py-2 text-right text-[#3A2E1F]">
-                    {{ item.quantity }}
+                    {{ formatQuantity(item.quantity) }}
+                    <span
+                      v-if="isComplete && item.is_stocked"
+                      class="block text-xs text-[#8A7A60]">
+                      diterima {{ formatQuantity(item.received_quantity) }}
+                    </span>
                   </td>
 
                   <!-- UNIT PRICE -->
@@ -909,7 +1022,7 @@ function formatCurrency(value: number) {
               v-model.number="itemQuantity"
               type="number"
               min="0"
-              step="0.01"
+              step="any"
               placeholder="0"
               class="w-full px-4 py-2.5 bg-white border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40 focus:border-[#C9A24B] transition" />
           </div>
@@ -960,5 +1073,13 @@ function formatCurrency(value: number) {
         </div>
       </div>
     </ChildModalWrapper>
+
+    <PurchasePaymentModal
+      :visible="showPaymentModal"
+      :mode="paymentMode"
+      :total="total"
+      :is-submitting="isSubmitting"
+      @hide="showPaymentModal = false"
+      @confirm="handlePaymentConfirm" />
   </SidebarAppLayout>
 </template>

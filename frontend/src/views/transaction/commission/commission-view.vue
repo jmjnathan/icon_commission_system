@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Plus, Trash2, ArrowLeft } from "lucide-vue-next";
 
 import AppLayout from "../../../components/layout/sidebar-app-layout.vue";
@@ -8,8 +8,6 @@ import SearchableSelect from "../../../components/input-text/serchable-select.vu
 import InputText from "../../../components/input-text/input-text-component.vue";
 import InputNumber from "../../../components/input-text/input-number-component.vue";
 import PhotoPicker from "../../../components/upload-file/upload-photo.vue";
-// NOTE: sebelumnya dipake di template tapi belum pernah di-import.
-// Sesuaikan path-nya sama lokasi asli komponen ini di project kamu.
 import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
 
 import { useCommission } from "../../../composables/commission/useCommission";
@@ -18,17 +16,29 @@ import { useMasterSize } from "../../../composables/master/m_size.ts";
 import { useMasterMaterial } from "../../../composables/master/m_material.ts";
 import { useMasterStyle } from "../../../composables/master/m_style.ts";
 import { useMasterSaints } from "../../../composables/master/m_saints.ts";
+import {
+  areaOf,
+  customSizeError,
+  isActive,
+  quoteCustom,
+  quoteStandard,
+} from "../../../utils/pricing";
+import { apiError } from "../../../utils/format";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import {
   useCommissionItemMaterial,
   type MaterialComponentVariant,
 } from "../../../composables/commission/useCommissionMaterial.ts";
 
+const route = useRoute();
 const router = useRouter();
+const editId = route.params.id ? Number(route.params.id) : null;
+const CUSTOM = "custom" as const;
+const isLoadingOrder = ref(editId !== null);
 const toast = useToast();
 
 // ===== Composables (data master & submit) =====
-const { create } = useCommission();
+const { create, update, getById } = useCommission();
 const { items: clients, fetchAll: fetchClients } = useClientApi();
 const { items: sizes, fetchAll: fetchSizes } = useMasterSize();
 const { items: materials, fetchAll: fetchMaterials } = useMasterMaterial();
@@ -37,15 +47,7 @@ const { items: saints, fetchAll: fetchSaints } = useMasterSaints();
 
 const {
   variants: materialVariants,
-  isVariantLoading,
   fetchVariants,
-  // Berikut ini didestructure tapi belum kepake di file ini.
-  // Kelihatannya disiapin buat fitur edit/hapus material di kemudian hari.
-  // items: commissionMaterials,
-  // isLoading: isMaterialLoading,
-  // createMaterial,
-  // updateMaterial,
-  // deleteMaterial,
 } = useCommissionItemMaterial();
 
 onMounted(async () => {
@@ -59,13 +61,61 @@ onMounted(async () => {
   ]);
 });
 
+onMounted(async () => {
+  if (editId === null) return;
+
+  try {
+    const order = await getById(editId);
+    clientId.value = order.client_id;
+    deadline.value = order.deadline.slice(0, 10);
+    notes.value = order.notes;
+    photoUrls.value = (order.photos || []).map((p) => p.file_url);
+    discountType.value = order.discount_type as "" | "percent" | "fixed";
+    discountValue.value = order.discount_value || null;
+    itemRows.value = order.items.map((item) => ({
+      saintId: item.saint_id,
+      sizeId: item.size_id ?? CUSTOM,
+      customLength: item.custom_length || null,
+      customWidth: item.custom_width || null,
+      goldLeaf: item.gold_leaf,
+      raisedBorder: item.raised_border,
+      materialId: item.material_id,
+      styleId: item.style_id,
+      price: item.price,
+      notes: item.notes,
+      materials: (item.materials || []).map((m) => ({
+        id: m.id,
+        savedPrice: m.unit_price,
+        savedVariant: m.material_component_variant as MaterialComponentVariant,
+        materialComponentVariantId: m.material_component_variant_id,
+        quantity: m.quantity,
+        remark: m.remark,
+      })),
+    }));
+    isLoadingOrder.value = false;
+  } catch (err) {
+    toast.error(apiError(err, "Gagal memuat pesanan"));
+    router.replace("/");
+  }
+});
+
 // ===== Opsi dropdown =====
 const clientOptions = computed(() =>
   clients.value.map((c) => ({ label: c.name, value: c.id }))
 );
-const sizeOptions = computed(() =>
-  sizes.value.map((s) => ({ label: `${s.name} (${s.size})`, value: s.id }))
-);
+// Ukuran nonaktif hanya tampil kalau masih dipakai item yang sedang diedit.
+const sizeOptions = computed(() => [
+  ...sizes.value
+    .filter(
+      (s) => isActive(s) || itemRows.value.some((row) => row.sizeId === s.id)
+    )
+    .sort((a, b) => (areaOf(a.size) ?? 0) - (areaOf(b.size) ?? 0))
+    .map((s) => ({
+      label: `${s.name} (${s.size})`,
+      value: s.id as number | typeof CUSTOM,
+    })),
+  { label: "Custom (isi panjang & lebar)", value: CUSTOM },
+]);
 const materialOptions = computed(() =>
   materials.value.map((m) => ({ label: m.name, value: m.id }))
 );
@@ -78,6 +128,10 @@ const saintOptions = computed(() =>
 
 // ===== Tipe data form =====
 interface ItemMaterialRow {
+  // Terisi untuk bahan yang sudah tersimpan; harganya tidak ikut master lagi.
+  id?: number;
+  savedPrice?: number;
+  savedVariant?: MaterialComponentVariant;
   materialComponentVariantId: number | null;
   quantity: number | null;
   remark: string;
@@ -85,7 +139,11 @@ interface ItemMaterialRow {
 
 interface ItemRow {
   saintId: number | null;
-  sizeId: number | null;
+  sizeId: number | typeof CUSTOM | null;
+  customLength: number | null;
+  customWidth: number | null;
+  goldLeaf: boolean;
+  raisedBorder: boolean;
   materialId: number | null;
   styleId: number | null;
   price: number | null;
@@ -97,6 +155,10 @@ function emptyRow(): ItemRow {
   return {
     saintId: null,
     sizeId: null,
+    customLength: null,
+    customWidth: null,
+    goldLeaf: false,
+    raisedBorder: false,
     materialId: null,
     styleId: null,
     price: null,
@@ -121,6 +183,67 @@ function addRow() {
 function removeRow(index: number) {
   if (itemRows.value.length === 1) return; // minimal 1 item
   itemRows.value.splice(index, 1);
+}
+
+// ===== Harga otomatis =====
+function quoteOf(row: ItemRow) {
+  if (row.sizeId === CUSTOM)
+    return quoteCustom(sizes.value, row.customLength, row.customWidth);
+  const size = sizes.value.find((s) => s.id === row.sizeId);
+  return size ? quoteStandard(size) : null;
+}
+
+function autoPrice(row: ItemRow): number | null {
+  const quote = quoteOf(row);
+  if (!quote) return null;
+  return (
+    quote.base +
+    (row.goldLeaf ? quote.goldLeaf ?? 0 : 0) +
+    (row.raisedBorder ? quote.raisedBorder ?? 0 : 0)
+  );
+}
+
+// Ganti ukuran selalu memakai harga otomatis yang baru.
+function changeSize(row: ItemRow, change: Partial<ItemRow>) {
+  Object.assign(row, change);
+  const quote = quoteOf(row);
+  // Ukuran custom yang belum lengkap belum diketahui ketersediaannya.
+  if (quote || row.sizeId !== CUSTOM) {
+    if (quote?.goldLeaf == null) row.goldLeaf = false;
+    if (quote?.raisedBorder == null) row.raisedBorder = false;
+  }
+  row.price = autoPrice(row);
+}
+
+// Harga yang sudah diubah manual tetap dipakai, hanya ditambah atau dikurangi
+// sebesar harga tambahannya.
+function changeAddOn(row: ItemRow, change: Partial<ItemRow>) {
+  const before = autoPrice(row);
+  Object.assign(row, change);
+  const after = autoPrice(row);
+  if (before === null || after === null) return;
+  row.price =
+    row.price === null ? after : Math.max(row.price + after - before, 0);
+}
+
+function readNumber(event: Event) {
+  return (event.target as HTMLInputElement).valueAsNumber || null;
+}
+
+function isChecked(event: Event) {
+  return (event.target as HTMLInputElement).checked;
+}
+
+function addOnsOf(row: ItemRow) {
+  const quote = quoteOf(row);
+  return [
+    { key: "goldLeaf" as const, label: "Gold Leaf", price: quote?.goldLeaf },
+    {
+      key: "raisedBorder" as const,
+      label: "Raised Border",
+      price: quote?.raisedBorder,
+    },
+  ];
 }
 
 // ===== State modal tambah komponen bahan =====
@@ -187,7 +310,10 @@ function formatRupiah(value: number) {
   }).format(value);
 }
 
-function formatVariantLabel(variant: MaterialComponentVariant) {
+function formatVariantLabel(
+  variant: MaterialComponentVariant,
+  unitPrice = variant.unit_price
+) {
   const componentName = variant.material_component?.name ?? "Unknown";
 
   const dimensions = [variant.length, variant.width, variant.thickness]
@@ -199,15 +325,19 @@ function formatVariantLabel(variant: MaterialComponentVariant) {
       ? `${dimensions} cm`
       : variant.specification || variant.unit;
 
-  return `${componentName} — ${specification} — ${formatRupiah(
-    variant.unit_price
-  )}/${variant.unit}`;
+  return `${componentName} — ${specification} — ${formatRupiah(unitPrice)}/${
+    variant.unit
+  }`;
 }
 
-function formatMaterialLabel(variantId: number | null) {
-  const variant = materialVariants.value.find((item) => item.id === variantId);
+function formatMaterialLabel(material: ItemMaterialRow) {
+  const variant =
+    material.savedVariant ??
+    materialVariants.value.find(
+      (item) => item.id === material.materialComponentVariantId
+    );
   if (!variant) return "Komponen tidak ditemukan";
-  return formatVariantLabel(variant);
+  return formatVariantLabel(variant, material.savedPrice);
 }
 
 // ===== Validasi & Submit =====
@@ -229,55 +359,72 @@ function validate(): boolean {
     ) {
       errors.value[`item_${i}`] = "Semua field item wajib diisi";
     }
+    const sizeError =
+      row.sizeId === CUSTOM &&
+      customSizeError(row.customLength, row.customWidth);
+    if (sizeError) errors.value[`item_${i}`] = sizeError;
   });
+
+  if (
+    discountType.value === "percent" &&
+    (discountValue.value ?? 0) > 100
+  )
+    errors.value.discount = "Diskon tidak boleh lebih dari 100%";
+  if ((discountValue.value || 0) < 0)
+    errors.value.discount = "Diskon tidak boleh negatif";
 
   return Object.keys(errors.value).length === 0;
 }
 
-function resetForm() {
-  clientId.value = null;
-  deadline.value = "";
-  notes.value = "";
-  photoUrls.value = [];
-  itemRows.value = [emptyRow()];
-  errors.value = {};
-}
-
 async function handleSubmit() {
   if (!validate()) {
-    toast.error("Mohon lengkapi semua field yang wajib diisi");
+    toast.error(
+      errors.value.discount || "Mohon lengkapi semua field yang wajib diisi"
+    );
     return;
   }
 
   isSubmitting.value = true;
   try {
-    await create({
+    const payload = {
       client_id: clientId.value,
       deadline: deadline.value,
       notes: notes.value,
       photo_urls: photoUrls.value,
       discount_type: discountType.value || undefined,
-      discount_value: discountValue.value || 0,
+      discount_value: discountType.value ? discountValue.value || 0 : 0,
       items: itemRows.value.map((row) => ({
         saint_id: row.saintId,
-        size_id: row.sizeId,
+        size_id: row.sizeId === CUSTOM ? null : row.sizeId,
+        custom_length: row.sizeId === CUSTOM ? row.customLength : 0,
+        custom_width: row.sizeId === CUSTOM ? row.customWidth : 0,
+        gold_leaf: row.goldLeaf,
+        raised_border: row.raisedBorder,
         material_id: row.materialId,
         style_id: row.styleId,
         price: row.price,
         notes: row.notes,
         materials: row.materials.map((material) => ({
+          id: material.id,
           material_component_variant_id: material.materialComponentVariantId,
           quantity: material.quantity,
           remark: material.remark,
         })),
       })),
-    });
+    };
 
+    if (editId !== null) {
+      await update(editId, payload);
+      toast.success("Pesanan berhasil diperbarui");
+      router.back();
+      return;
+    }
+
+    await create(payload);
     toast.success("Pemesanan baru berhasil dibuat");
-    resetForm();
     router.push("/transaction/commissions");
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || "Gagal membuat komisi");
+  } catch (err) {
+    toast.error(apiError(err, "Gagal menyimpan pesanan"));
   } finally {
     isSubmitting.value = false;
   }
@@ -298,7 +445,7 @@ const discountAmount = computed(() => {
 });
 
 const totalPrice = computed(() =>
-  Math.max(subtotal.value - discountAmount.value, 0)
+  Math.round(Math.max(subtotal.value - discountAmount.value, 0))
 );
 </script>
 
@@ -310,10 +457,13 @@ const totalPrice = computed(() =>
         class="w-9 h-9 flex items-center justify-center rounded-lg text-[#8A7A5C] hover:bg-[#E5D9BF]/50 transition">
         <ArrowLeft :size="18" />
       </button>
-      <h1 class="text-2xl font-semibold text-[#3A2E1F]">Buat Pemesanan Baru</h1>
+      <h1 class="text-2xl font-semibold text-[#3A2E1F]">
+        {{ editId === null ? "Buat Pemesanan Baru" : `Edit Pesanan #${editId}` }}
+      </h1>
     </div>
 
-    <form @submit.prevent="handleSubmit" class="space-y-6">
+    <p v-if="isLoadingOrder" class="text-sm text-[#8A7A5C]">Memuat...</p>
+    <form v-else @submit.prevent="handleSubmit" class="space-y-6">
       <!-- Info Umum -->
       <div class="bg-white border border-[#E5D9BF] rounded-xl p-6">
         <h2
@@ -400,10 +550,44 @@ const totalPrice = computed(() =>
               </div>
               <div class="col-span-6">
                 <SearchableSelect
-                  v-model="row.sizeId"
+                  :model-value="row.sizeId"
+                  @update:model-value="changeSize(row, { sizeId: $event })"
                   label="Ukuran"
                   placeholder="Pilih ukuran"
                   :options="sizeOptions" />
+              </div>
+              <div
+                v-if="row.sizeId === CUSTOM"
+                class="col-span-12 grid grid-cols-2 gap-4 text-xs font-medium text-[#6B5D45]">
+                <label>
+                  Panjang (cm)
+                  <input
+                    :value="row.customLength"
+                    @input="changeSize(row, { customLength: readNumber($event) })"
+                    type="number"
+                    min="0"
+                    step="any"
+                    class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+                </label>
+                <label>
+                  Lebar (cm)
+                  <input
+                    :value="row.customWidth"
+                    @input="changeSize(row, { customWidth: readNumber($event) })"
+                    type="number"
+                    min="0"
+                    step="any"
+                    class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+                </label>
+                <p
+                  v-if="
+                    row.customLength &&
+                    row.customWidth &&
+                    customSizeError(row.customLength, row.customWidth)
+                  "
+                  class="col-span-2 text-[#B23A32]">
+                  {{ customSizeError(row.customLength, row.customWidth) }}
+                </p>
               </div>
               <div class="col-span-4">
                 <SearchableSelect
@@ -425,6 +609,53 @@ const totalPrice = computed(() =>
                   label="Harga"
                   prefix="Rp"
                   :max-fraction-digits="0" />
+              </div>
+              <div
+                v-if="row.sizeId"
+                class="col-span-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                <label
+                  v-for="addOn in addOnsOf(row)"
+                  :key="addOn.key"
+                  class="flex items-center gap-2"
+                  :class="
+                    addOn.price == null
+                      ? 'text-[#B0A588]'
+                      : 'text-[#3A2E1F] cursor-pointer'
+                  ">
+                  <input
+                    type="checkbox"
+                    :checked="row[addOn.key]"
+                    :disabled="addOn.price == null"
+                    @change="changeAddOn(row, { [addOn.key]: isChecked($event) })"
+                    class="accent-[#7A1F2B]" />
+                  {{ addOn.label }}
+                  <span class="text-xs text-[#8A7A5C]">
+                    {{
+                      addOn.price == null
+                        ? "tidak tersedia"
+                        : `+ ${formatRupiah(addOn.price)}`
+                    }}
+                  </span>
+                </label>
+                <span
+                  v-if="autoPrice(row) !== null"
+                  class="ml-auto text-xs text-[#8A7A5C]">
+                  <template v-if="row.price === autoPrice(row)">
+                    Harga dasar {{ formatRupiah(quoteOf(row)!.base) }}
+                  </template>
+                  <template v-else>
+                    Harga diubah manual.
+                    <button
+                      type="button"
+                      @click="row.price = autoPrice(row)"
+                      class="font-medium text-[#7A1F2B] hover:underline">
+                      Pakai harga otomatis {{ formatRupiah(autoPrice(row)!) }}
+                    </button>
+                  </template>
+                </span>
+                <span v-else-if="row.sizeId !== CUSTOM" class="text-xs text-[#8A7A5C]">
+                  Ukuran ini belum punya harga di Master Data, isi harga manual.
+                </span>
               </div>
               <div class="col-span-12">
                 <InputText
@@ -469,9 +700,7 @@ const totalPrice = computed(() =>
                       <div>
                         <p class="text-sm text-[#3A2E1F]">
                           {{
-                            formatMaterialLabel(
-                              material.materialComponentVariantId
-                            )
+                            formatMaterialLabel(material)
                           }}
                         </p>
                         <p class="text-xs text-[#8A7A5C]">
@@ -520,6 +749,8 @@ const totalPrice = computed(() =>
                 <input
                   v-model.number="discountValue"
                   type="number"
+                  min="0"
+                  step="any"
                   :disabled="!discountType"
                   class="w-full px-3 py-2 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40 disabled:bg-[#F5EFE3]" />
               </div>
@@ -534,7 +765,9 @@ const totalPrice = computed(() =>
                 v-if="discountAmount > 0"
                 class="flex justify-between text-[#B23A32]">
                 <span>Diskon</span>
-                <span>- Rp {{ discountAmount.toLocaleString("id-ID") }}</span>
+                <span
+                  >- Rp {{ (subtotal - totalPrice).toLocaleString("id-ID") }}</span
+                >
               </div>
               <div
                 class="flex justify-between text-base font-semibold text-[#3A2E1F] pt-1">
@@ -557,7 +790,7 @@ const totalPrice = computed(() =>
           type="submit"
           :disabled="isSubmitting"
           class="px-5 py-2.5 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] transition disabled:opacity-50">
-          {{ isSubmitting ? "Menyimpan..." : "Simpan Komisi" }}
+          {{ isSubmitting ? "Menyimpan..." : "Simpan Pesanan" }}
         </button>
       </div>
     </form>

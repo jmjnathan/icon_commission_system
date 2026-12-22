@@ -12,6 +12,7 @@ import OverlayMenu from "../../../components/button/overlay-menu.vue";
 import { Plus, Pencil, Trash2 } from "lucide-vue-next";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
+import { formatRupiah } from "../../../utils/format";
 import InputTextComponent from "../../../components/input-text/input-text-component.vue";
 
 interface Column {
@@ -59,6 +60,9 @@ const columns: Column[] = [
   { key: "aksi", label: "Aksi", align: "center" },
   { key: "name", label: "Kode" },
   { key: "size", label: "Ukuran" },
+  { key: "base_price", label: "Harga Dasar", align: "right" },
+  { key: "gold_leaf_price", label: "+ Gold Leaf", align: "right" },
+  { key: "raised_border_price", label: "+ Raised Border", align: "right" },
   { key: "status", label: "Status" },
 ];
 
@@ -74,6 +78,10 @@ const editingId = ref<number | null>(null); // null = mode Create, ada isi = mod
 const name = ref("");
 const size = ref("");
 const status = ref("Active");
+// Kotak yang dikosongkan berisi "" (belum ada harga / tidak tersedia).
+const basePrice = ref<number | "">("");
+const goldLeafPrice = ref<number | "">("");
+const raisedBorderPrice = ref<number | "">("");
 const isSubmitting = ref(false);
 const formError = ref("");
 
@@ -87,6 +95,7 @@ function resetForm() {
   name.value = "";
   size.value = "";
   status.value = "Active";
+  basePrice.value = goldLeafPrice.value = raisedBorderPrice.value = "";
   formError.value = "";
 }
 
@@ -99,7 +108,11 @@ function openEditModal(item: MasterSize) {
   editingId.value = item.id;
   name.value = item.name;
   size.value = item.size;
-  status.value = item.status;
+  status.value =
+    item.status.toLowerCase() === "active" ? "Active" : "Inactive";
+  basePrice.value = item.base_price || "";
+  goldLeafPrice.value = item.gold_leaf_price ?? "";
+  raisedBorderPrice.value = item.raised_border_price ?? "";
   formError.value = "";
   showModal.value = true;
 }
@@ -112,16 +125,23 @@ function closeModal() {
 async function handleAdd() {
   isSubmitting.value = true;
   formError.value = "";
+  const payload = {
+    name: name.value,
+    size: size.value,
+    base_price: basePrice.value || 0,
+    gold_leaf_price: goldLeafPrice.value === "" ? null : goldLeafPrice.value,
+    raised_border_price:
+      raisedBorderPrice.value === "" ? null : raisedBorderPrice.value,
+  };
   try {
     if (isEditMode.value && editingId.value !== null) {
       await update(editingId.value, {
-        name: name.value,
-        size: size.value,
+        ...payload,
         status: status.value,
       });
       toast.success("Ukuran berhasil diperbarui");
     } else {
-      await create({ name: name.value, size: size.value });
+      await create(payload);
       toast.success("Ukuran baru berhasil ditambahkan");
     }
     closeModal();
@@ -245,6 +265,23 @@ function buildMenuItems(item: MasterSize) {
         <template #aksi="{ item }">
           <OverlayMenu :items="buildMenuItems(item)" />
         </template>
+        <template #base_price="{ item }">
+          {{ item.base_price > 0 ? formatRupiah(item.base_price) : "-" }}
+        </template>
+        <template #gold_leaf_price="{ item }">
+          {{
+            item.gold_leaf_price === null
+              ? "-"
+              : formatRupiah(item.gold_leaf_price)
+          }}
+        </template>
+        <template #raised_border_price="{ item }">
+          {{
+            item.raised_border_price === null
+              ? "-"
+              : formatRupiah(item.raised_border_price)
+          }}
+        </template>
         <template #status="{ item }">
           <span
             class="px-3 rounded-full text-xs font-semibold"
@@ -277,9 +314,42 @@ function buildMenuItems(item: MasterSize) {
           <InputTextComponent
             v-model="size"
             label="Ukuran"
-            placeholder="Masukkan ukuran"
+            placeholder="Panjang x lebar dalam cm, misalnya 15x20"
             required />
         </div>
+        <label class="block text-xs font-medium text-[#6B5D45]">
+          Harga Dasar (Rp)
+          <input
+            v-model.number="basePrice"
+            type="number"
+            min="0"
+            class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+        </label>
+        <div
+          class="grid grid-cols-2 gap-4 text-xs font-medium text-[#6B5D45]">
+          <label>
+            Tambahan Gold Leaf (Rp)
+            <input
+              v-model.number="goldLeafPrice"
+              type="number"
+              min="0"
+              placeholder="Tidak tersedia"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
+          <label>
+            Tambahan Raised Border (Rp)
+            <input
+              v-model.number="raisedBorderPrice"
+              type="number"
+              min="0"
+              placeholder="Tidak tersedia"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
+        </div>
+        <p class="text-xs text-[#8A7A5C]">
+          Kosongkan harga tambahan kalau tidak tersedia. Harga ukuran custom ikut
+          dihitung dari daftar ini; pesanan lama tidak berubah.
+        </p>
 
         <div v-if="isEditMode">
           <label class="block text-xs font-medium text-[#6B5D45] mb-1.5"

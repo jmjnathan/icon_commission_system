@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto"
+	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	repository "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/admin"
 	"github.com/nathanchristiawan02/icon-commission-system-backend/pkg"
 	"golang.org/x/crypto/bcrypt"
@@ -11,6 +12,7 @@ import (
 
 type AuthUsecase interface {
 	Login(req dto.LoginRequest) (*dto.LoginResponse, error)
+	ChangePassword(id uint, req dto.ChangePasswordRequest) (*dto.LoginResponse, error)
 }
 
 type authUsecase struct {
@@ -32,7 +34,34 @@ func (u *authUsecase) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 		return nil, errors.New("username atau password salah")
 	}
 
-	token, err := pkg.GenerateToken(admin.ID, admin.Username)
+	return loginResponse(admin)
+}
+
+// ChangePassword mengakhiri login di perangkat lain dan memberi token baru.
+func (u *authUsecase) ChangePassword(id uint, req dto.ChangePasswordRequest) (*dto.LoginResponse, error) {
+	admin, err := u.adminRepo.FindByID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if bcrypt.CompareHashAndPassword([]byte(admin.Password), []byte(req.CurrentPassword)) != nil {
+		return nil, errors.New("password sekarang salah")
+	}
+
+	if admin.Password, err = hashPassword(req.NewPassword); err != nil {
+		return nil, err
+	}
+	admin.TokenVersion++
+
+	if err := u.adminRepo.Save(admin); err != nil {
+		return nil, err
+	}
+
+	return loginResponse(admin)
+}
+
+func loginResponse(admin *entity.Admin) (*dto.LoginResponse, error) {
+	token, err := pkg.GenerateToken(admin.ID, admin.Username, admin.TokenVersion)
 	if err != nil {
 		return nil, errors.New("gagal generate token")
 	}
@@ -40,5 +69,6 @@ func (u *authUsecase) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 	return &dto.LoginResponse{
 		Token:    token,
 		Username: admin.Username,
+		Role:     admin.Role,
 	}, nil
 }

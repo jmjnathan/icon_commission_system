@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/master"
+	response "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 	usecase "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/master"
 )
 
@@ -20,7 +21,7 @@ func NewMasterSaintsHandler(usecase usecase.MasterSaintsUsecase) *MasterSaintsHa
 func (h *MasterSaintsHandler) GetAll(c *gin.Context) {
 	sizes, err := h.usecase.GetAll()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": sizes})
@@ -37,7 +38,7 @@ func (h *MasterSaintsHandler) Create(c *gin.Context) {
 
 	size, err := h.usecase.Create(req, username)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"data": size})
@@ -56,7 +57,7 @@ func (h *MasterSaintsHandler) Update(c *gin.Context) {
 
 	size, err := h.usecase.Update(uint(id), req, username)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": size})
@@ -65,7 +66,7 @@ func (h *MasterSaintsHandler) Delete(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 
 	if err := h.usecase.Delete(uint(id)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil dihapus"})

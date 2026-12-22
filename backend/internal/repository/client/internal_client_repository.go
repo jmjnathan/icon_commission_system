@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"time"
+
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/client"
 	"gorm.io/gorm"
 )
@@ -23,8 +25,35 @@ func NewClientRepository(db *gorm.DB) ClientRepository {
 
 func (r *clientRepository) FindAll() ([]entity.Client, error) {
 	var clients []entity.Client
-	err := r.db.Find(&clients).Error
-	return clients, err
+	if err := r.db.Order("name ASC").Find(&clients).Error; err != nil {
+		return nil, err
+	}
+
+	var orders []struct {
+		ClientID   uint
+		Total      int
+		FirstOrder time.Time
+	}
+	if err := r.db.Raw(`
+		SELECT client_id, COUNT(*) AS total, MIN(order_date) AS first_order
+		FROM commissions
+		WHERE status <> 'cancelled'
+		GROUP BY client_id`).Scan(&orders).Error; err != nil {
+		return nil, err
+	}
+
+	byClient := make(map[uint]int, len(orders))
+	for i, order := range orders {
+		byClient[order.ClientID] = i
+	}
+	for i := range clients {
+		if index, ok := byClient[clients[i].ID]; ok {
+			clients[i].TotalOrders = orders[index].Total
+			clients[i].FirstOrderDate = &orders[index].FirstOrder
+		}
+	}
+
+	return clients, nil
 }
 
 func (r *clientRepository) FindByID(id uint) (*entity.Client, error) {

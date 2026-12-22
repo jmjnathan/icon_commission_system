@@ -29,9 +29,18 @@ func (u *masterSizeUsecase) GetAll() ([]entity.MasterSize, error) {
 }
 
 func (u *masterSizeUsecase) Create(req dto.MasterSizeRequest, username string) (*entity.MasterSize, error) {
+	if err := validateSize(req); err != nil {
+		return nil, err
+	}
+
 	size := &entity.MasterSize{
 		Name: req.Name,
 		Size: req.Size,
+
+		BasePrice:         req.BasePrice,
+		GoldLeafPrice:     req.GoldLeafPrice,
+		RaisedBorderPrice: req.RaisedBorderPrice,
+
 		BaseModel: adminsistrator.BaseModel{
 			Status:          "active",
 			CreatedUsername: username,
@@ -43,6 +52,10 @@ func (u *masterSizeUsecase) Create(req dto.MasterSizeRequest, username string) (
 }
 
 func (u *masterSizeUsecase) Update(id uint, req dto.MasterSizeRequest, username string) (*entity.MasterSize, error) {
+	if err := validateSize(req); err != nil {
+		return nil, err
+	}
+
 	size, err := u.repo.FindByID(id)
 	if err != nil {
 		return nil, err
@@ -50,6 +63,9 @@ func (u *masterSizeUsecase) Update(id uint, req dto.MasterSizeRequest, username 
 	size.Name = req.Name
 	size.Size = req.Size
 	size.Status = req.Status
+	size.BasePrice = req.BasePrice
+	size.GoldLeafPrice = req.GoldLeafPrice
+	size.RaisedBorderPrice = req.RaisedBorderPrice
 	size.UpdatedUsername = username
 	size.UpdatedAt = time.Now()
 

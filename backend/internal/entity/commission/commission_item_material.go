@@ -18,6 +18,10 @@ type CommissionItemMaterial struct {
 
 	Remark string `json:"remark"`
 
+	// Disalin dari variant saat bahan dicatat, sama seperti UnitPrice.
+	ProductID  *int    `json:"product_id"`
+	StockRatio float64 `json:"stock_ratio"`
+
 	MaterialComponentVariant master.MaterialComponentVariant `gorm:"foreignKey:MaterialComponentVariantID" json:"material_component_variant"`
 
 	admin.BaseModel

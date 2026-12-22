@@ -2,10 +2,8 @@ package commission
 
 import (
 	"errors"
-	"time"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/commission"
-	shared "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
 	commissionRepo "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/commission"
 	masterRepo "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/master"
@@ -26,38 +24,23 @@ type CommissionItemMaterialUsecase interface {
 		username string,
 	) (*entity.CommissionItemMaterial, error)
 
-	Delete(id uint) error
+	Delete(id uint, username string) error
 }
-type MaterialComponentVariantUsecase interface {
-	GetAll(commissionItemID uint) ([]entity.CommissionItemMaterial, error)
-
-	Create(
-		commissionItemID uint,
-		req dto.CommissionItemMaterialRequest,
-		username string,
-	) (*entity.CommissionItemMaterial, error)
-
-	Update(
-		id uint,
-		req dto.CommissionItemMaterialRequest,
-		username string,
-	) (*entity.CommissionItemMaterial, error)
-
-	Delete(id uint) error
-}
-
 type commissionItemMaterialUsecase struct {
-	repo        commissionRepo.CommissionItemMaterialRepository
-	variantRepo masterRepo.MaterialComponentVariantRepository
+	repo           commissionRepo.CommissionItemMaterialRepository
+	commissionRepo commissionRepo.CommissionRepository
+	variantRepo    masterRepo.MaterialComponentVariantRepository
 }
 
 func NewCommissionItemMaterialUsecase(
 	repo commissionRepo.CommissionItemMaterialRepository,
+	commissions commissionRepo.CommissionRepository,
 	variantRepo masterRepo.MaterialComponentVariantRepository,
 ) CommissionItemMaterialUsecase {
 	return &commissionItemMaterialUsecase{
-		repo:        repo,
-		variantRepo: variantRepo,
+		repo:           repo,
+		commissionRepo: commissions,
+		variantRepo:    variantRepo,
 	}
 }
 
@@ -70,46 +53,47 @@ func (u *commissionItemMaterialUsecase) GetAll(
 	)
 }
 
+// mutate menjalankan perubahan bahan lalu menyamakan stok pesanannya.
+func (u *commissionItemMaterialUsecase) mutate(
+	commissionItemID uint,
+	username string,
+	fn func(tx commissionRepo.CommissionTx) error,
+) error {
+	item, err := u.commissionRepo.FindItem(commissionItemID)
+	if err != nil {
+		return err
+	}
+
+	return u.commissionRepo.Mutate(item.CommissionID, func(
+		tx commissionRepo.CommissionTx,
+		commission *entity.Commission,
+	) error {
+		if commission.Status == statusCancelled {
+			return errors.New("pesanan yang sudah dibatalkan tidak bisa diedit")
+		}
+
+		if err := fn(tx); err != nil {
+			return err
+		}
+
+		return tx.SyncStock(commission.ID, usesMaterials(commission.Status), username)
+	})
+}
+
 func (u *commissionItemMaterialUsecase) Create(
 	commissionItemID uint,
 	req dto.CommissionItemMaterialRequest,
 	username string,
 ) (*entity.CommissionItemMaterial, error) {
-
-	// 1. Pastikan variant memang ada
-	variant, err := u.variantRepo.FindByID(
-		req.MaterialComponentVariantID,
-	)
-
+	material, err := newMaterial(u.variantRepo, req, username)
 	if err != nil {
-		return nil, errors.New(
-			"material component variant tidak ditemukan",
-		)
+		return nil, err
 	}
+	material.CommissionItemID = commissionItemID
 
-	// 2. Ambil harga dari master variant
-	unitPrice := variant.UnitPrice
-
-	// 3. Hitung total cost di backend
-	totalCost := req.Quantity * unitPrice
-
-	// 4. Simpan snapshot harga saat commission dibuat
-	material := &entity.CommissionItemMaterial{
-		CommissionItemID:           commissionItemID,
-		MaterialComponentVariantID: req.MaterialComponentVariantID,
-		Quantity:                   req.Quantity,
-		UnitPrice:                  unitPrice,
-		TotalCost:                  totalCost,
-		Remark:                     req.Remark,
-
-		BaseModel: shared.BaseModel{
-			Status:          "active",
-			CreatedUsername: username,
-			UpdatedUsername: username,
-		},
-	}
-
-	if err := u.repo.Create(material); err != nil {
+	if err := u.mutate(commissionItemID, username, func(tx commissionRepo.CommissionTx) error {
+		return tx.SaveMaterial(&material)
+	}); err != nil {
 		return nil, err
 	}
 
@@ -121,47 +105,44 @@ func (u *commissionItemMaterialUsecase) Update(
 	req dto.CommissionItemMaterialRequest,
 	username string,
 ) (*entity.CommissionItemMaterial, error) {
-
-	// Ambil record existing
 	existing, err := u.repo.FindByID(id)
-
 	if err != nil {
 		return nil, err
 	}
 
-	// Cari variant baru
-	variant, err := u.variantRepo.FindByID(
-		req.MaterialComponentVariantID,
-	)
+	if existing.MaterialComponentVariantID != req.MaterialComponentVariantID {
+		replacement, err := newMaterial(u.variantRepo, req, username)
+		if err != nil {
+			return nil, err
+		}
 
-	if err != nil {
-		return nil, errors.New(
-			"material component variant tidak ditemukan",
-		)
+		existing.MaterialComponentVariantID = replacement.MaterialComponentVariantID
+		existing.UnitPrice = replacement.UnitPrice
+		existing.ProductID = replacement.ProductID
+		existing.StockRatio = replacement.StockRatio
 	}
-	unitPrice := variant.UnitPrice
-	totalCost := req.Quantity * unitPrice
-
-	existing.MaterialComponentVariantID =
-		req.MaterialComponentVariantID
 
 	existing.Quantity = req.Quantity
-	existing.UnitPrice = unitPrice
-	existing.TotalCost = totalCost
+	existing.TotalCost = req.Quantity * existing.UnitPrice
 	existing.Remark = req.Remark
-
 	existing.UpdatedUsername = username
-	existing.UpdatedAt = time.Now()
 
-	if err := u.repo.Update(existing); err != nil {
+	if err := u.mutate(existing.CommissionItemID, username, func(tx commissionRepo.CommissionTx) error {
+		return tx.SaveMaterial(existing)
+	}); err != nil {
 		return nil, err
 	}
 
-	return u.repo.FindByID(existing.ID)
+	return u.repo.FindByID(id)
 }
 
-func (u *commissionItemMaterialUsecase) Delete(
-	id uint,
-) error {
-	return u.repo.Delete(id)
+func (u *commissionItemMaterialUsecase) Delete(id uint, username string) error {
+	existing, err := u.repo.FindByID(id)
+	if err != nil {
+		return err
+	}
+
+	return u.mutate(existing.CommissionItemID, username, func(tx commissionRepo.CommissionTx) error {
+		return tx.DeleteMaterial(id)
+	})
 }

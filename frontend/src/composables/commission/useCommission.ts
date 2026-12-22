@@ -9,6 +9,33 @@ export interface CommissionItem {
   style: { name: string };
   price: number;
   notes: string;
+  saint_id: number;
+  size_id: number | null;
+  custom_length: number;
+  custom_width: number;
+  gold_leaf: boolean;
+  raised_border: boolean;
+  material_id: number;
+  style_id: number;
+  materials?: CommissionMaterial[];
+}
+
+export interface CommissionMaterial {
+  id: number;
+  material_component_variant_id: number;
+  quantity: number;
+  unit_price: number;
+  total_cost: number;
+  remark: string;
+  product_id: number | null;
+  material_component_variant?: {
+    specification: string;
+    unit: string;
+    length: number;
+    width: number;
+    thickness: number;
+    material_component?: { name: string };
+  };
 }
 
 export interface CommissionPhoto {
@@ -27,6 +54,7 @@ export interface CommissionPayment {
 
 export interface Commission {
   id: number;
+  client_id: number;
   client: {
     name: string;
     phone: string;
@@ -47,6 +75,10 @@ export interface Commission {
   items: CommissionItem[];
   photos?: CommissionPhoto[];
   payments?: CommissionPayment[];
+  courier: string;
+  tracking_number: string;
+  shipped_at: string | null;
+  share_token: string | null;
 }
 
 const commissions = ref<Commission[]>([]);
@@ -60,7 +92,6 @@ export function useCommission() {
     try {
       const response = await api.get("/commissions/get-list");
       commissions.value = response.data.data || [];
-      console.log("COMMISSION DATA:", commissions.value);
     } catch (err: any) {
       errorMessage.value =
         err.response?.data?.error || "Gagal memuat data komisi";
@@ -74,8 +105,49 @@ export function useCommission() {
     await fetchAll();
   }
 
+  async function getById(id: number): Promise<Commission> {
+    const response = await api.get(`/commissions/${id}`);
+    return response.data.data;
+  }
+
+  async function update(id: number, payload: any) {
+    await api.put(`/commissions/edit/${id}`, payload);
+    await fetchAll();
+  }
+
   async function updateStatus(id: number, status: string) {
     await api.patch(`/commissions/edit/${id}/status`, { status });
+    await fetchAll();
+  }
+
+  async function updateShipping(
+    id: number,
+    payload: { courier: string; tracking_number: string }
+  ) {
+    await api.patch(`/commissions/${id}/shipping`, payload);
+    await fetchAll();
+  }
+
+  async function share(id: number) {
+    await api.post(`/commissions/${id}/share`);
+    await fetchAll();
+  }
+
+  async function unshare(id: number) {
+    await api.delete(`/commissions/${id}/share`);
+    await fetchAll();
+  }
+
+  async function cancel(id: number, returnMaterials: boolean) {
+    await api.patch(`/commissions/edit/${id}/status`, {
+      status: "cancelled",
+      return_materials: returnMaterials,
+    });
+    await fetchAll();
+  }
+
+  async function remove(id: number) {
+    await api.delete(`/commissions/delete/${id}`);
     await fetchAll();
   }
 
@@ -86,9 +158,15 @@ export function useCommission() {
       payment_type: string;
       method: string;
       notes?: string;
+      paid_at?: string;
     }
   ) {
     await api.post(`/commissions/${commissionId}/payments`, payload);
+    await fetchAll();
+  }
+
+  async function removePayment(commissionId: number, paymentId: number) {
+    await api.delete(`/commissions/${commissionId}/payments/${paymentId}`);
     await fetchAll();
   }
 
@@ -97,8 +175,16 @@ export function useCommission() {
     isLoading,
     errorMessage,
     fetchAll,
+    getById,
     create,
+    update,
+    cancel,
+    remove,
     updateStatus,
+    updateShipping,
+    share,
+    unshare,
     addPayment,
+    removePayment,
   };
 }

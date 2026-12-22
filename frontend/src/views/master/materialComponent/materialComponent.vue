@@ -16,6 +16,9 @@ import {
   type MaterialComponentVariant,
 } from "../../../composables/master/m_material_component";
 
+import { useMasterProduct } from "../../../composables/master/m_product";
+import SearchableSelect from "../../../components/input-text/serchable-select.vue";
+import { formatQuantity } from "../../../utils/format";
 import { useToast } from "../../../composables/etc/useToast";
 import { useConfirm } from "../../../composables/etc/useConfirm";
 
@@ -39,7 +42,12 @@ const {
 const toast = useToast();
 const { confirm } = useConfirm();
 
-onMounted(fetchAll);
+const { items: products, fetchAll: fetchProducts } = useMasterProduct();
+
+onMounted(() => {
+  fetchAll();
+  fetchProducts();
+});
 
 const search = ref("");
 const statusFilter = ref<"all" | "active" | "inactive">("all");
@@ -114,6 +122,20 @@ const variantUnit = ref("pcs");
 const variantUnitPrice = ref<number | null>(null);
 const variantRemark = ref("");
 const variantStatus = ref("Active");
+const variantProductId = ref<number | null>(null);
+const variantStockRatio = ref<number | null>(1);
+
+const productOptions = computed(() =>
+  products.value
+    .filter(
+      (p) => p.is_stocked && (p.is_active || p.id === variantProductId.value)
+    )
+    .map((p) => ({ label: `${p.name} (${p.unit})`, value: p.id }))
+);
+
+const selectedProduct = computed(() =>
+  products.value.find((p) => p.id === variantProductId.value)
+);
 
 const isComponentEditMode = computed(() => editingComponentId.value !== null);
 
@@ -172,6 +194,7 @@ async function submitComponent() {
 
 async function openVariants(item: MaterialComponent) {
   selectedComponent.value = item;
+  resetVariantForm();
 
   await fetchVariants(item.id);
 
@@ -189,10 +212,8 @@ function resetVariantForm() {
   variantUnitPrice.value = null;
   variantRemark.value = "";
   variantStatus.value = "Active";
-}
-
-function openCreateVariant() {
-  resetVariantForm();
+  variantProductId.value = null;
+  variantStockRatio.value = 1;
 }
 
 function openEditVariant(variant: MaterialComponentVariant) {
@@ -210,6 +231,8 @@ function openEditVariant(variant: MaterialComponentVariant) {
   variantUnitPrice.value = variant.unit_price;
   variantRemark.value = variant.remark;
   variantStatus.value = variant.status;
+  variantProductId.value = variant.product_id;
+  variantStockRatio.value = variant.stock_ratio || 1;
 }
 
 async function submitVariant() {
@@ -231,6 +254,8 @@ async function submitVariant() {
       unit: variantUnit.value,
       unit_price: variantUnitPrice.value,
       remark: variantRemark.value,
+      product_id: variantProductId.value,
+      stock_ratio: variantStockRatio.value || 1,
     };
 
     if (isVariantEditMode.value && editingVariantId.value !== null) {
@@ -503,6 +528,16 @@ async function handleDeleteComponent(item: MaterialComponent) {
 
               <p class="text-xs text-[#8A7A5C] mt-1">
                 {{ variant.unit }}
+                <template v-if="variant.product">
+                  · Gudang: {{ variant.product.name }}
+                  <template v-if="variant.stock_ratio !== 1">
+                    ({{ formatQuantity(variant.stock_ratio) }}
+                    {{ variant.product.unit }}/{{ variant.unit }})
+                  </template>
+                </template>
+                <span v-else class="text-[#B23A32]">
+                  · Belum terhubung ke gudang
+                </span>
               </p>
             </div>
 
@@ -588,6 +623,19 @@ async function handleDeleteComponent(item: MaterialComponent) {
                 placeholder="6000"
                 required />
             </div>
+
+            <SearchableSelect
+              v-model="variantProductId"
+              label="Barang Gudang (stoknya dipotong saat dipakai)"
+              placeholder="Pilih barang gudang"
+              :options="productOptions" />
+
+            <InputNumberComponent
+              v-if="selectedProduct"
+              v-model="variantStockRatio"
+              :label="`1 ${variantUnit} bahan = berapa ${selectedProduct.unit} di gudang?`"
+              :max-fraction-digits="6"
+              info-message="Isi 1 kalau satuannya sama. Contoh: 1 lembar dari pack isi 100 = 0,01" />
 
             <InputTextComponent
               v-model="variantRemark"

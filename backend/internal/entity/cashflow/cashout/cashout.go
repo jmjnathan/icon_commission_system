@@ -18,5 +18,7 @@ type CashOut struct {
 	ReceiptURL    string    `json:"receipt_url"`
 	Notes         string    `json:"notes"`
 	Date          time.Time `json:"date"`
+	// Terisi kalau pengeluaran ini dibuat dari purchase order.
+	PurchaseOrderID *int `gorm:"uniqueIndex" json:"purchase_order_id"`
 	shared.BaseModel
 }

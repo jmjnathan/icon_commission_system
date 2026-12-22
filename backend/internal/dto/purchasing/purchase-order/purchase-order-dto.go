@@ -25,6 +25,7 @@ type PurchaseOrderResponse struct {
 	Status       string  `json:"status"`
 	Remark       *string `json:"remark"`
 	Total        float64 `json:"total"`
+	IsPaid       bool    `json:"is_paid"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
 }

@@ -12,6 +12,9 @@ export interface MaterialComponentVariant {
   unit_price: number;
   remark: string;
   status: string;
+  product_id: number | null;
+  product: { name: string; unit: string } | null;
+  stock_ratio: number;
 }
 
 export interface MaterialComponent {
@@ -106,6 +109,8 @@ export function useMaterialComponent() {
       unit: string;
       unit_price: number;
       remark: string;
+      product_id: number | null;
+      stock_ratio: number;
     }
   ) {
     await api.post(
@@ -127,6 +132,8 @@ export function useMaterialComponent() {
       unit: string;
       unit_price: number;
       remark: string;
+      product_id: number | null;
+      stock_ratio: number;
       status: string;
     }
   ) {

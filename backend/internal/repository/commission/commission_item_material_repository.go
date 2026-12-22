@@ -8,9 +8,6 @@ import (
 type CommissionItemMaterialRepository interface {
 	FindAllByCommissionItemID(commissionItemID uint) ([]entity.CommissionItemMaterial, error)
 	FindByID(id uint) (*entity.CommissionItemMaterial, error)
-	Create(material *entity.CommissionItemMaterial) error
-	Update(material *entity.CommissionItemMaterial) error
-	Delete(id uint) error
 }
 
 type commissionItemMaterialRepository struct {
@@ -55,25 +52,4 @@ func (r *commissionItemMaterialRepository) FindByID(
 	}
 
 	return &material, nil
-}
-
-func (r *commissionItemMaterialRepository) Create(
-	material *entity.CommissionItemMaterial,
-) error {
-	return r.db.Create(material).Error
-}
-
-func (r *commissionItemMaterialRepository) Update(
-	material *entity.CommissionItemMaterial,
-) error {
-	return r.db.Save(material).Error
-}
-
-func (r *commissionItemMaterialRepository) Delete(
-	id uint,
-) error {
-	return r.db.Delete(
-		&entity.CommissionItemMaterial{},
-		id,
-	).Error
 }

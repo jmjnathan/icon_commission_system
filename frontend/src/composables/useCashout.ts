@@ -13,6 +13,7 @@ export interface CashOut {
   receipt_url: string;
   notes: string;
   date: string;
+  purchase_order_id: number | null;
 }
 
 interface CashOutPayload {
