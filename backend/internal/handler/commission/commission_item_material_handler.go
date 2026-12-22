@@ -41,9 +41,7 @@ func (h *CommissionItemMaterialHandler) GetAll(
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -69,9 +67,7 @@ func (h *CommissionItemMaterialHandler) Create(
 	var req dto.CommissionItemMaterialRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -84,9 +80,7 @@ func (h *CommissionItemMaterialHandler) Create(
 	)
 
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -110,9 +104,7 @@ func (h *CommissionItemMaterialHandler) Update(
 	var req dto.CommissionItemMaterialRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -125,9 +117,7 @@ func (h *CommissionItemMaterialHandler) Update(
 	)
 
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -148,10 +138,8 @@ func (h *CommissionItemMaterialHandler) Delete(
 		return
 	}
 
-	if err := h.usecase.Delete(uint(id)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+	if err := h.usecase.Delete(uint(id), c.GetString("username")); err != nil {
+		respondError(c, err)
 		return
 	}
 

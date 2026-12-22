@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/master"
+	response "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 	usecase "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/master"
 )
 
@@ -28,12 +29,7 @@ func (h *MaterialComponentVariantHandler) GetAll(
 	result, err := h.usecase.GetAll()
 
 	if err != nil {
-		c.JSON(
-			http.StatusInternalServerError,
-			gin.H{
-				"error": err.Error(),
-			},
-		)
+		response.RespondError(c, err)
 
 		return
 	}
@@ -69,12 +65,7 @@ func (h *MaterialComponentVariantHandler) GetByMaterialComponentID(
 	)
 
 	if err != nil {
-		c.JSON(
-			http.StatusInternalServerError,
-			gin.H{
-				"error": err.Error(),
-			},
-		)
+		response.RespondError(c, err)
 
 		return
 	}
@@ -185,12 +176,7 @@ func (h *MaterialComponentVariantHandler) Update(
 	)
 
 	if err != nil {
-		c.JSON(
-			http.StatusNotFound,
-			gin.H{
-				"error": "Data variant tidak ditemukan",
-			},
-		)
+		response.RespondError(c, err)
 
 		return
 	}
@@ -222,12 +208,7 @@ func (h *MaterialComponentVariantHandler) Delete(
 	}
 
 	if err := h.usecase.Delete(uint(id)); err != nil {
-		c.JSON(
-			http.StatusInternalServerError,
-			gin.H{
-				"error": err.Error(),
-			},
-		)
+		response.RespondError(c, err)
 
 		return
 	}

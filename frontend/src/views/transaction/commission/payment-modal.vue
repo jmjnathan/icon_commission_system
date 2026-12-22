@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import ChildModalWrapper from '../../../components/modal/child-modal-wrapper.vue'
 import { useCommission } from '../../../composables/commission/useCommission'
 import { useToast } from '../../../composables/etc/useToast'
+import { toDateInput } from '../../../utils/format'
 
 const props = defineProps<{
   visible: boolean
@@ -12,23 +13,34 @@ const props = defineProps<{
 
 const emit = defineEmits<{ hide: [] }>()
 
-const { addPayment } = useCommission()
+const { commissions, addPayment } = useCommission()
 const toast = useToast()
 
 const amount = ref<number | null>(null)
 const paymentType = ref('dp')
 const method = ref('Transfer')
 const notes = ref('')
+const paidAt = ref('')
+const today = ref('')
 const isSubmitting = ref(false)
 
 watch(() => props.visible, (val) => {
   if (val) {
-    amount.value = null
-    paymentType.value = 'dp'
+    // Pembayaran pertama biasanya DP, berikutnya pelunasan.
+    const order = commissions.value.find((c) => c.id === props.commissionId)
+    paymentType.value = order?.payments?.length ? 'pelunasan' : 'dp'
+    fillAmount()
+    today.value = toDateInput()
+    paidAt.value = today.value
     method.value = 'Transfer'
     notes.value = ''
   }
 })
+
+// Pelunasan selalu sebesar sisa tagihan.
+function fillAmount() {
+  amount.value = paymentType.value === 'pelunasan' ? props.remainingAmount : null
+}
 
 async function handleSubmit() {
   if (!amount.value || !props.commissionId) return
@@ -39,6 +51,7 @@ async function handleSubmit() {
       payment_type: paymentType.value,
       method: method.value,
       notes: notes.value,
+      paid_at: paidAt.value,
     })
     toast.success('Pembayaran berhasil dicatat')
     emit('hide')
@@ -60,14 +73,15 @@ async function handleSubmit() {
 
       <div>
         <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">Jumlah Bayar</label>
-        <input v-model.number="amount" type="number" required
-          class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+        <input v-model.number="amount" type="number" required min="1" :max="remainingAmount" step="any"
+          :readonly="paymentType === 'pelunasan'"
+          class="read-only:bg-[#F5EFE3] w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
       </div>
 
       <div class="grid grid-cols-2 gap-4">
         <div>
           <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">Jenis</label>
-          <select v-model="paymentType" class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
+          <select v-model="paymentType" @change="fillAmount" class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
             <option value="dp">DP (Tanda Jadi)</option>
             <option value="cicilan">Cicilan</option>
             <option value="pelunasan">Pelunasan</option>
@@ -82,6 +96,12 @@ async function handleSubmit() {
           </select>
         </div>
       </div>
+
+      <label class="block text-xs font-medium text-[#6B5D45]">
+        Tanggal Diterima
+        <input v-model="paidAt" type="date" required :max="today"
+          class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+      </label>
 
       <div>
         <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">Catatan</label>

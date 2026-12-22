@@ -11,6 +11,8 @@ func RegisterPurchaseOrderRoutes(
 	handler *purchaseOrderHandler.PurchaseOrderHandler,
 ) {
 
+	router.GET("/goods-receipts", handler.GetReceipts)
+
 	purchaseOrder := router.Group("/purchase-order")
 
 	{
@@ -26,6 +28,11 @@ func RegisterPurchaseOrderRoutes(
 
 		// Submit Draft → Ordered
 		purchaseOrder.POST("/:id/submit", handler.Submit)
+
+		purchaseOrder.POST("/:id/payment", handler.Pay)
+		purchaseOrder.POST("/:id/receipts", handler.Receive)
+		purchaseOrder.POST("/:id/close", handler.Close)
+		purchaseOrder.POST("/:id/cancel", handler.Cancel)
 
 		purchaseOrder.DELETE("/:id", handler.Delete)
 	}

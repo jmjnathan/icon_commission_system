@@ -9,6 +9,7 @@ import (
 	cashoutEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/cashflow/cashout"
 	client "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/client"
 	commissionEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
+	inventoryEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/inventory"
 	master "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master"
 	productEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master/product"
 	purchaseOrderEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/purchasing/purchase-order"
@@ -50,17 +51,34 @@ func ConnectDatabase() {
 		&commissionEntity.CommissionItem{},
 		&commissionEntity.CommissionItemMaterial{},
 		&commissionEntity.CommissionPhoto{},
+		&commissionEntity.CommissionProgress{},
 		&commissionEntity.CommissionPayment{},
 		&cashoutEntity.CashOut{},
 		&purchaseOrderEntity.PurchaseOrder{},
 		&purchaseOrderEntity.PurchaseOrderItem{},
+		&purchaseOrderEntity.GoodsReceipt{},
+		&purchaseOrderEntity.GoodsReceiptItem{},
+		&inventoryEntity.StockMovement{},
 	)
 	if err != nil {
 		log.Fatal("Gagal migrate: ", err)
 	}
+
+	// Isi kolom baru untuk data lama; baris baru tidak pernah NULL.
+	for _, query := range []string{
+		"UPDATE master_products SET is_stocked = (COALESCE(unit, '') <> '-') WHERE is_stocked IS NULL",
+		"UPDATE material_component_variants SET stock_ratio = 1 WHERE stock_ratio IS NULL",
+		"UPDATE commission_item_materials SET stock_ratio = 1 WHERE stock_ratio IS NULL",
+	} {
+		if err := db.Exec(query).Error; err != nil {
+			log.Fatal("Gagal melengkapi data lama: ", err)
+		}
+	}
+
 	log.Println("Migration berhasil!")
 
 	migration.SeedAdmin(db)
+	migration.SeedSizePrices(db)
 
 	DB = db
 }

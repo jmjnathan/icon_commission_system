@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/client"
+	response "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 	transaction "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/client"
 )
 
@@ -20,7 +21,7 @@ func NewClientHandler(usecase transaction.ClientUsecase) *ClientHandler {
 func (h *ClientHandler) GetAll(c *gin.Context) {
 	clients, err := h.usecase.GetAll()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": clients})
@@ -37,7 +38,7 @@ func (h *ClientHandler) Create(c *gin.Context) {
 
 	client, err := h.usecase.Create(req, username)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"data": client})
@@ -66,7 +67,7 @@ func (h *ClientHandler) Delete(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 
 	if err := h.usecase.Delete(uint(id)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.RespondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Berhasil dihapus"})

@@ -2,8 +2,15 @@
 import { ref } from "vue";
 import { ImagePlus, X, Loader2 } from "lucide-vue-next";
 import { useUpload } from "../../composables/useUpload";
+import { useToast } from "../../composables/etc/useToast";
+import { apiError } from "../../utils/format";
 
 const photoUrls = defineModel<string[]>({ default: () => [] });
+const props = withDefaults(defineProps<{ label?: string; max?: number }>(), {
+  label: "Foto Referensi",
+  max: Infinity,
+});
+const toast = useToast();
 const { uploadFile, isUploading } = useUpload();
 const fileInput = ref<HTMLInputElement | null>(null);
 
@@ -11,9 +18,16 @@ async function handleFileChange(e: Event) {
   const files = (e.target as HTMLInputElement).files;
   if (!files) return;
 
-  for (const file of Array.from(files)) {
-    const url = await uploadFile(file);
-    photoUrls.value = [...photoUrls.value, url];
+  try {
+    const slots = props.max - photoUrls.value.length;
+    // Disalin dulu: v-model baru berubah setelah induknya dirender ulang.
+    const urls = [...photoUrls.value];
+    for (const file of Array.from(files).slice(0, slots)) {
+      urls.push(await uploadFile(file));
+    }
+    photoUrls.value = urls;
+  } catch (err) {
+    toast.error(apiError(err, "Gagal mengunggah foto"));
   }
   if (fileInput.value) fileInput.value.value = "";
 }
@@ -26,7 +40,7 @@ function removePhoto(index: number) {
 <template>
   <div>
     <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">
-      Foto Referensi
+      {{ label }}
     </label>
     <div class="flex flex-wrap gap-3">
       <div
@@ -43,6 +57,7 @@ function removePhoto(index: number) {
       </div>
 
       <label
+        v-if="photoUrls.length < max"
         class="w-20 h-20 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[#D9CBB0] text-[#B0A588] hover:border-[#C9A24B] hover:text-[#8A6D1F] cursor-pointer transition">
         <Loader2 v-if="isUploading" :size="20" class="animate-spin" />
         <ImagePlus v-else :size="20" />
@@ -53,7 +68,7 @@ function removePhoto(index: number) {
           ref="fileInput"
           type="file"
           accept="image/*"
-          multiple
+          :multiple="max > 1"
           class="hidden"
           @change="handleFileChange" />
       </label>

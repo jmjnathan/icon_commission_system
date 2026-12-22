@@ -1,36 +1,157 @@
 package commission
 
 import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
 	"time"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/commission"
 	shared "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
 	repository "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/commission"
+	masterRepo "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/master"
+	"gorm.io/gorm"
 )
+
+// ErrHasPayments dikembalikan saat menghapus commission yang sudah dibayar.
+var ErrHasPayments = errors.New("pesanan yang sudah punya pembayaran tidak bisa dihapus")
+
+// ErrInProduction dikembalikan saat menghapus commission yang sudah dikerjakan.
+var ErrInProduction = errors.New("pesanan yang sudah dikerjakan tidak bisa dihapus, batalkan saja")
+
+const (
+	statusPending    = "pending"
+	statusInProgress = "in_progress"
+	statusCompleted  = "completed"
+	statusDelivered  = "delivered"
+	statusCancelled  = "cancelled"
+)
+
+// Status boleh mundur satu langkah untuk memperbaiki salah klik.
+// Pesanan yang sudah batal tidak bisa diaktifkan lagi.
+var allowedTransitions = map[string][]string{
+	statusPending:    {statusInProgress, statusCancelled},
+	statusInProgress: {statusPending, statusCompleted, statusCancelled},
+	statusCompleted:  {statusInProgress, statusDelivered, statusCancelled},
+	statusDelivered:  {statusCompleted},
+}
+
+// usesMaterials menandakan bahan pesanan sudah keluar dari gudang.
+func usesMaterials(status string) bool {
+	return status == statusInProgress || status == statusCompleted || status == statusDelivered
+}
 
 type CommissionUsecase interface {
 	GetAll() ([]entity.Commission, error)
+	GetByID(id uint) (*entity.Commission, error)
+	GetProgress(id uint) ([]entity.CommissionProgress, error)
+	AddProgress(id uint, req dto.CommissionProgressRequest, username string) (*entity.CommissionProgress, error)
+	DeleteProgress(id, progressID uint) error
+	DeleteOwnProgress(id, progressID uint, username string) error
+	GetPainterOrders() ([]dto.PainterOrderResponse, error)
+	UpdateShipping(id uint, req dto.CommissionShippingRequest, username string) (*entity.Commission, error)
+	Share(id uint) (string, error)
+	Unshare(id uint) error
+	GetPublicTracking(token string) (*dto.PublicTrackingResponse, error)
 	Create(req dto.CommissionRequest, username string) (*entity.Commission, error)
 	Update(id uint, req dto.CommissionRequest, username string) (*entity.Commission, error)
 	UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error)
 	Delete(id uint) error
 	AddPayment(commissionID uint, req dto.CommissionPaymentRequest, username string) (*entity.Commission, error)
+	DeletePayment(commissionID, paymentID uint, username string) (*entity.Commission, error)
 }
 
 type commissionUsecase struct {
-	repo repository.CommissionRepository
+	repo        repository.CommissionRepository
+	variantRepo masterRepo.MaterialComponentVariantRepository
+	sizeRepo    masterRepo.MasterSizeRepository
 }
 
-func NewCommissionUsecase(repo repository.CommissionRepository) CommissionUsecase {
-	return &commissionUsecase{repo: repo}
+func NewCommissionUsecase(
+	repo repository.CommissionRepository,
+	variantRepo masterRepo.MaterialComponentVariantRepository,
+	sizeRepo masterRepo.MasterSizeRepository,
+) CommissionUsecase {
+	return &commissionUsecase{repo: repo, variantRepo: variantRepo, sizeRepo: sizeRepo}
 }
 
-func buildItems(reqItems []dto.CommissionItemRequest) ([]entity.CommissionItem, float64) {
+// newMaterial menyalin harga dan hubungan gudang dari master, supaya biaya
+// pesanan lama tidak ikut berubah saat master diperbarui.
+func newMaterial(
+	variantRepo masterRepo.MaterialComponentVariantRepository,
+	req dto.CommissionItemMaterialRequest,
+	username string,
+) (entity.CommissionItemMaterial, error) {
+	variant, err := variantRepo.FindByID(req.MaterialComponentVariantID)
+	if err != nil {
+		return entity.CommissionItemMaterial{}, fmt.Errorf(
+			"komponen bahan #%d tidak ditemukan",
+			req.MaterialComponentVariantID,
+		)
+	}
+
+	return entity.CommissionItemMaterial{
+		MaterialComponentVariantID: variant.ID,
+		Quantity:                   req.Quantity,
+		UnitPrice:                  variant.UnitPrice,
+		TotalCost:                  req.Quantity * variant.UnitPrice,
+		Remark:                     req.Remark,
+		ProductID:                  variant.ProductID,
+		StockRatio:                 variant.StockRatio,
+		BaseModel: shared.BaseModel{
+			Status:          "active",
+			CreatedUsername: username,
+			UpdatedUsername: username,
+		},
+	}, nil
+}
+
+// buildItems memakai harga lama untuk bahan yang sudah ada di existing.
+func (u *commissionUsecase) buildItems(
+	reqItems []dto.CommissionItemRequest,
+	existing []entity.CommissionItemMaterial,
+	username string,
+) ([]entity.CommissionItem, float64, error) {
 	var items []entity.CommissionItem
-	var total float64
+	var subtotal float64
 
 	for _, i := range reqItems {
+		if err := u.checkSize(i); err != nil {
+			return nil, 0, err
+		}
+
+		if i.SizeID != nil {
+			i.CustomLength, i.CustomWidth = 0, 0
+		}
+
+		var materials []entity.CommissionItemMaterial
+
+		for _, m := range i.Materials {
+			index := slices.IndexFunc(existing, func(old entity.CommissionItemMaterial) bool {
+				return m.ID != 0 && old.ID == m.ID &&
+					old.MaterialComponentVariantID == m.MaterialComponentVariantID
+			})
+
+			if index >= 0 {
+				material := existing[index]
+				material.ID = 0
+				material.Quantity = m.Quantity
+				material.TotalCost = m.Quantity * material.UnitPrice
+				material.Remark = m.Remark
+				material.UpdatedUsername = username
+				materials = append(materials, material)
+				continue
+			}
+
+			material, err := newMaterial(u.variantRepo, m, username)
+			if err != nil {
+				return nil, 0, err
+			}
+			materials = append(materials, material)
+		}
+
 		items = append(items, entity.CommissionItem{
 			SaintID:    i.SaintID,
 			SizeID:     i.SizeID,
@@ -38,15 +159,69 @@ func buildItems(reqItems []dto.CommissionItemRequest) ([]entity.CommissionItem, 
 			StyleID:    i.StyleID,
 			Price:      i.Price,
 			Notes:      i.Notes,
+			Materials:  materials,
+
+			CustomLength: i.CustomLength,
+			CustomWidth:  i.CustomWidth,
+			GoldLeaf:     i.GoldLeaf,
+			RaisedBorder: i.RaisedBorder,
 		})
-		total += i.Price
+		subtotal += i.Price
 	}
 
-	return items, total
+	return items, subtotal, nil
+}
+
+func calculateTotalPrice(subtotal float64, discountType string, discountValue float64) (float64, error) {
+	var discount float64
+
+	switch discountType {
+	case "percent":
+		if discountValue > 100 {
+			return 0, errors.New("diskon tidak boleh lebih dari 100%")
+		}
+		discount = subtotal * discountValue / 100
+	case "fixed":
+		discount = discountValue
+	}
+
+	// Dibulatkan ke rupiah supaya tagihan bisa dilunasi pas.
+	return math.Round(max(subtotal-discount, 0)), nil
+}
+
+func sumPayments(payments []entity.CommissionPayment) float64 {
+	var total float64
+	for _, p := range payments {
+		total += p.Amount
+	}
+	return total
+}
+
+func paymentStatus(totalPrice, totalPaid float64) string {
+	switch {
+	case totalPaid >= totalPrice:
+		return "paid"
+	case totalPaid > 0:
+		return "partial"
+	default:
+		return "unpaid"
+	}
 }
 
 func (u *commissionUsecase) GetAll() ([]entity.Commission, error) {
 	return u.repo.FindAll()
+}
+
+func (u *commissionUsecase) GetByID(id uint) (*entity.Commission, error) {
+	return u.repo.FindByID(id)
+}
+
+func buildPhotos(urls []string) []entity.CommissionPhoto {
+	var photos []entity.CommissionPhoto
+	for _, url := range urls {
+		photos = append(photos, entity.CommissionPhoto{FileURL: url})
+	}
+	return photos
 }
 
 func (u *commissionUsecase) Create(req dto.CommissionRequest, username string) (*entity.Commission, error) {
@@ -55,22 +230,14 @@ func (u *commissionUsecase) Create(req dto.CommissionRequest, username string) (
 		return nil, err
 	}
 
-	items, subtotal := buildItems(req.Items)
-
-	var discountAmount float64
-	if req.DiscountType == "percent" {
-		discountAmount = subtotal * (req.DiscountValue / 100)
-	} else if req.DiscountType == "fixed" {
-		discountAmount = req.DiscountValue
-	}
-	totalPrice := subtotal - discountAmount
-	if totalPrice < 0 {
-		totalPrice = 0
+	items, subtotal, err := u.buildItems(req.Items, nil, username)
+	if err != nil {
+		return nil, err
 	}
 
-	var photos []entity.CommissionPhoto
-	for _, url := range req.PhotoUrls {
-		photos = append(photos, entity.CommissionPhoto{FileURL: url})
+	totalPrice, err := calculateTotalPrice(subtotal, req.DiscountType, req.DiscountValue)
+	if err != nil {
+		return nil, err
 	}
 
 	newCommission := &entity.Commission{
@@ -78,14 +245,14 @@ func (u *commissionUsecase) Create(req dto.CommissionRequest, username string) (
 		OrderDate:     time.Now(),
 		Deadline:      deadline,
 		Notes:         req.Notes,
-		Status:        "pending",
+		Status:        statusPending,
 		Subtotal:      subtotal,
 		DiscountType:  req.DiscountType,
 		DiscountValue: req.DiscountValue,
 		TotalPrice:    totalPrice,
-		PaymentStatus: "unpaid",
+		PaymentStatus: paymentStatus(totalPrice, 0),
 		Items:         items,
-		Photos:        photos,
+		Photos:        buildPhotos(req.PhotoUrls),
 		BaseModel: shared.BaseModel{
 			Status:          "Active",
 			CreatedUsername: username,
@@ -101,86 +268,248 @@ func (u *commissionUsecase) Create(req dto.CommissionRequest, username string) (
 }
 
 func (u *commissionUsecase) AddPayment(commissionID uint, req dto.CommissionPaymentRequest, username string) (*entity.Commission, error) {
-	commission, err := u.repo.FindByID(commissionID)
+	paidAt, err := paymentDate(req.PaidAt, time.Now())
 	if err != nil {
 		return nil, err
 	}
 
-	payment := entity.CommissionPayment{
-		CommissionID:    commissionID,
-		Amount:          req.Amount,
-		PaymentType:     req.PaymentType,
-		Method:          req.Method,
-		PaidAt:          time.Now(),
-		Notes:           req.Notes,
-		CreatedUsername: username,
-	}
+	err = u.repo.Mutate(commissionID, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		if commission.Status == statusCancelled {
+			return errors.New("pesanan sudah dibatalkan")
+		}
 
-	if err := u.repo.CreatePayment(&payment); err != nil {
+		paid := sumPayments(commission.Payments)
+
+		if remaining := commission.TotalPrice - paid; req.Amount > remaining {
+			return fmt.Errorf("jumlah bayar melebihi sisa tagihan (Rp %.0f)", max(remaining, 0))
+		}
+
+		if err := tx.CreatePayment(&entity.CommissionPayment{
+			CommissionID:    commissionID,
+			Amount:          req.Amount,
+			PaymentType:     req.PaymentType,
+			Method:          req.Method,
+			PaidAt:          paidAt,
+			Notes:           req.Notes,
+			CreatedUsername: username,
+		}); err != nil {
+			return err
+		}
+
+		commission.PaymentStatus = paymentStatus(commission.TotalPrice, paid+req.Amount)
+		commission.UpdatedUsername = username
+
+		return tx.SaveHeader(commission)
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	// Hitung total sudah dibayar, update payment_status
-	totalPaid := 0.0
-	for _, p := range commission.Payments {
-		totalPaid += p.Amount
-	}
-	totalPaid += req.Amount 
-
-	if totalPaid >= commission.TotalPrice {
-		commission.PaymentStatus = "paid"
-	} else if totalPaid > 0 {
-		commission.PaymentStatus = "partial"
-	}
-	u.repo.Update(commission)
 
 	return u.repo.FindByID(commissionID)
 }
-func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username string) (*entity.Commission, error) {
-	existing, err := u.repo.FindByID(id)
-	if err != nil {
-		return nil, err
-	}
 
+// Update mengganti seluruh isi pesanan: item, bahan, diskon, dan foto.
+// Foto dibiarkan kalau photo_urls tidak dikirim.
+func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username string) (*entity.Commission, error) {
 	deadline, err := time.Parse("2006-01-02", req.Deadline)
 	if err != nil {
 		return nil, err
 	}
 
-	items, total := buildItems(req.Items)
+	err = u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		if commission.Status == statusCancelled {
+			return errors.New("pesanan yang sudah dibatalkan tidak bisa diedit")
+		}
 
-	existing.ClientID = req.ClientID
-	existing.Deadline = deadline
-	existing.Notes = req.Notes
-	existing.TotalPrice = total
-	existing.Items = items
-	existing.UpdatedUsername = username
-	existing.UpdatedAt = time.Now()
+		materials, err := tx.FindMaterials(id)
+		if err != nil {
+			return err
+		}
 
-	if err := u.repo.Update(existing); err != nil {
-		return nil, err
-	}
+		items, subtotal, err := u.buildItems(req.Items, materials, username)
+		if err != nil {
+			return err
+		}
 
-	return u.repo.FindByID(existing.ID)
-}
+		totalPrice, err := calculateTotalPrice(subtotal, req.DiscountType, req.DiscountValue)
+		if err != nil {
+			return err
+		}
 
-func (u *commissionUsecase) UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error) {
-	existing, err := u.repo.FindByID(id)
+		paid := sumPayments(commission.Payments)
+		if totalPrice < paid {
+			return fmt.Errorf("total baru lebih kecil dari yang sudah dibayar (Rp %.0f)", paid)
+		}
+
+		commission.ClientID = req.ClientID
+		commission.Deadline = deadline
+		commission.Notes = req.Notes
+		commission.Subtotal = subtotal
+		commission.DiscountType = req.DiscountType
+		commission.DiscountValue = req.DiscountValue
+		commission.TotalPrice = totalPrice
+		commission.PaymentStatus = paymentStatus(totalPrice, paid)
+		commission.UpdatedUsername = username
+
+		if err := tx.SaveHeader(commission); err != nil {
+			return err
+		}
+
+		if err := tx.ReplaceItems(id, items); err != nil {
+			return err
+		}
+
+		if req.PhotoUrls != nil {
+			if err := tx.ReplacePhotos(id, buildPhotos(req.PhotoUrls)); err != nil {
+				return err
+			}
+		}
+
+		return tx.SyncStock(id, usesMaterials(commission.Status), username)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	existing.Status = req.Status
-	existing.UpdatedUsername = username
-	existing.UpdatedAt = time.Now()
+	return u.repo.FindByID(id)
+}
 
-	if err := u.repo.Update(existing); err != nil {
+func (u *commissionUsecase) UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error) {
+	err := u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		previous := commission.Status
+		if previous == req.Status {
+			return nil
+		}
+
+		if !slices.Contains(allowedTransitions[previous], req.Status) {
+			return fmt.Errorf("status tidak bisa diubah dari %s ke %s", previous, req.Status)
+		}
+
+		commission.Status = req.Status
+		commission.UpdatedUsername = username
+
+		commission.ShippedAt = nil
+		if req.Status == statusDelivered {
+			now := time.Now()
+			commission.ShippedAt = &now
+		}
+
+		if err := tx.SaveHeader(commission); err != nil {
+			return err
+		}
+
+		// Bahan yang sudah terlanjur terpakai tetap tercatat keluar.
+		if req.Status == statusCancelled && req.ReturnMaterials != nil && !*req.ReturnMaterials {
+			return nil
+		}
+
+		if previous == statusPending && req.Status == statusInProgress {
+			if err := tx.LinkMaterialsToStock(id); err != nil {
+				return err
+			}
+		}
+
+		return tx.SyncStock(id, usesMaterials(req.Status), username)
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	return u.repo.FindByID(existing.ID)
+	return u.repo.FindByID(id)
 }
 
 func (u *commissionUsecase) Delete(id uint) error {
-	return u.repo.Delete(id)
+	return u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		if len(commission.Payments) > 0 {
+			return ErrHasPayments
+		}
+
+		if usesMaterials(commission.Status) {
+			return ErrInProduction
+		}
+
+		return tx.Delete(id)
+	})
+}
+
+func (u *commissionUsecase) GetProgress(id uint) ([]entity.CommissionProgress, error) {
+	return u.repo.FindProgress(id)
+}
+
+func (u *commissionUsecase) AddProgress(
+	id uint,
+	req dto.CommissionProgressRequest,
+	username string,
+) (*entity.CommissionProgress, error) {
+	progress := &entity.CommissionProgress{
+		CommissionID:    id,
+		Stage:           req.Stage,
+		FileURL:         req.FileURL,
+		Note:            req.Note,
+		CreatedUsername: username,
+	}
+
+	err := u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		if commission.Status != statusInProgress {
+			return errors.New("foto progres hanya bisa ditambah saat pesanan sedang dikerjakan")
+		}
+		return tx.CreateProgress(progress)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return progress, nil
+}
+
+func (u *commissionUsecase) DeleteProgress(id, progressID uint) error {
+	return u.repo.Mutate(id, func(tx repository.CommissionTx, _ *entity.Commission) error {
+		return tx.DeleteProgress(id, progressID)
+	})
+}
+
+// paymentDate memakai jam sekarang untuk pembayaran hari ini, dan tengah hari
+// untuk tanggal lampau supaya tanggalnya tidak bergeser karena zona waktu.
+func paymentDate(value string, now time.Time) (time.Time, error) {
+	if value == "" || value == now.Format(time.DateOnly) {
+		return now, nil
+	}
+
+	date, err := time.ParseInLocation(time.DateOnly, value, now.Location())
+	if err != nil {
+		return time.Time{}, errors.New("tanggal bayar tidak valid")
+	}
+	if date.After(now) {
+		return time.Time{}, errors.New("tanggal bayar tidak boleh di masa depan")
+	}
+
+	return date.Add(12 * time.Hour), nil
+}
+
+// DeletePayment menghapus pembayaran yang salah catat dan menghitung ulang
+// status lunasnya.
+func (u *commissionUsecase) DeletePayment(commissionID, paymentID uint, username string) (*entity.Commission, error) {
+	err := u.repo.Mutate(commissionID, func(tx repository.CommissionTx, commission *entity.Commission) error {
+		index := slices.IndexFunc(commission.Payments, func(p entity.CommissionPayment) bool {
+			return p.ID == paymentID
+		})
+		if index < 0 {
+			return gorm.ErrRecordNotFound
+		}
+
+		if err := tx.DeletePayment(paymentID); err != nil {
+			return err
+		}
+
+		paid := sumPayments(slices.Delete(commission.Payments, index, index+1))
+		commission.PaymentStatus = paymentStatus(commission.TotalPrice, paid)
+		commission.UpdatedUsername = username
+
+		return tx.SaveHeader(commission)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return u.repo.FindByID(commissionID)
 }

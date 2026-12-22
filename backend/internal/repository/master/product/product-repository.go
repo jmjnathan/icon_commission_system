@@ -13,6 +13,8 @@ type ProductRepository interface {
 	Create(product *entity.MasterProduct) error
 	Update(product *entity.MasterProduct) error
 	Delete(id uint) error
+	IsUsed(id uint) (bool, error)
+	IsUsedInStock(id uint) (bool, error)
 }
 
 type productRepository struct {
@@ -81,6 +83,8 @@ func (r *productRepository) Update(
 			"unit":        product.Unit,
 			"description": product.Description,
 			"is_active":   product.IsActive,
+			"is_stocked":  product.IsStocked,
+			"min_stock":   product.MinStock,
 		}).Error
 }
 
@@ -88,4 +92,29 @@ func (r *productRepository) Delete(id uint) error {
 	return r.db.
 		Delete(&entity.MasterProduct{}, id).
 		Error
+}
+
+// IsUsedInStock menandakan produk sudah punya mutasi stok atau dipakai
+// sebagai barang gudang sebuah komponen bahan.
+func (r *productRepository) IsUsedInStock(id uint) (bool, error) {
+	var used bool
+
+	err := r.db.Raw(`
+		SELECT EXISTS (SELECT 1 FROM stock_movements WHERE product_id = @id)
+			OR EXISTS (SELECT 1 FROM material_component_variants WHERE product_id = @id)`,
+		map[string]interface{}{"id": id}).Scan(&used).Error
+
+	return used, err
+}
+
+func (r *productRepository) IsUsed(id uint) (bool, error) {
+	var ordered bool
+
+	if err := r.db.Raw(
+		"SELECT EXISTS (SELECT 1 FROM purchase_order_items WHERE product_id = ?)", id,
+	).Scan(&ordered).Error; err != nil || ordered {
+		return ordered, err
+	}
+
+	return r.IsUsedInStock(id)
 }

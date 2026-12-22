@@ -7,11 +7,12 @@ import {
 } from "../../../composables/commission/client_api.ts";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
-import { Pencil, Trash2, Plus } from "lucide-vue-next";
-import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
+import { History, Pencil, Trash2, Plus } from "lucide-vue-next";
+import ClientFormModal from "./client-form-modal.vue";
 import DataTablesComponent from "../../../components/tables/data-tables-component.vue";
 import PaginationComponent from "../../../components/pagination/pagination-component.vue";
-import InputTextComponent from "../../../components/input-text/input-text-component.vue";
+import ClientHistoryModal from "./client-history-modal.vue";
+import { useCommission } from "../../../composables/commission/useCommission";
 import OverlayMenu from "../../../components/button/overlay-menu.vue";
 
 interface Column {
@@ -19,13 +20,17 @@ interface Column {
   label: string;
   align?: "left" | "center" | "right";
 }
-const { items, isLoading, fetchAll, create, update, remove } = useClientApi();
+const { items, isLoading, fetchAll, remove } = useClientApi();
 
 onMounted(async () => {
   isLoading.value = true;
   await new Promise((resolve) => setTimeout(resolve, 500));
   fetchAll();
+  fetchCommissions();
 });
+
+const { fetchAll: fetchCommissions } = useCommission();
+const historyClient = ref<ClientApi | null>(null);
 
 const toast = useToast();
 const { confirm } = useConfirm();
@@ -53,114 +58,19 @@ const columns: Column[] = [
   { key: "email", label: "Email" },
   { key: "phone", label: "Telepon" },
   { key: "address", label: "Alamat" },
-  { key: "remark", label: "Catatan" },
+  { key: "total_orders", label: "Total Pesanan", align: "center" },
+  { key: "notes", label: "Catatan" },
 ];
 
-// ===== State form modal =====
+// ===== Form modal =====
 const showModal = ref(false);
-const editingId = ref<number | null>(null); // null = mode Create, ada isi = mode Edit
+const editingClient = ref<ClientApi | null>(null); // null = tambah baru
 
-const name = ref("");
-const nickname = ref("");
-const phone = ref("");
-const email = ref("");
-const instagram_handle = ref("");
-const address = ref("");
-const city = ref("");
-const province = ref("");
-const postal_code = ref("");
-const denomination = ref("");
-const patron_saint_preference = ref("");
-const preferred_payment_method = ref("");
-
-const isSubmitting = ref(false);
-const formError = ref("");
-
-const isEditMode = computed(() => editingId.value !== null);
-const modalTitle = computed(() =>
-  isEditMode.value ? "Edit Klien" : "Tambah Klien Baru"
-);
-
-function resetForm() {
-  editingId.value = null;
-  name.value = "";
-  nickname.value = "";
-  phone.value = "";
-  email.value = "";
-  instagram_handle.value = "";
-  address.value = "";
-  city.value = "";
-  province.value = "";
-  postal_code.value = "";
-  denomination.value = "";
-  patron_saint_preference.value = "";
-  preferred_payment_method.value = "";
-  formError.value = "";
-}
-
-function openCreateModal() {
-  resetForm();
+function openModal(item: ClientApi | null) {
+  editingClient.value = item;
   showModal.value = true;
 }
 
-function openEditModal(item: ClientApi) {
-  editingId.value = item.id;
-  name.value = item.name;
-  nickname.value = item.nickname;
-  phone.value = item.phone;
-  email.value = item.email;
-  instagram_handle.value = item.instagram_handle;
-  address.value = item.address;
-  city.value = item.city;
-  province.value = item.province;
-  postal_code.value = item.postal_code;
-  denomination.value = item.denomination;
-  patron_saint_preference.value = item.patron_saint_preference;
-  preferred_payment_method.value = item.preferred_payment_method;
-  formError.value = "";
-  showModal.value = true;
-}
-
-function closeModal() {
-  showModal.value = false;
-  resetForm();
-}
-
-async function handleAdd() {
-  isSubmitting.value = true;
-  formError.value = "";
-  try {
-    const payload = {
-      name: name.value,
-      nickname: nickname.value,
-      phone: phone.value,
-      email: email.value,
-      instagram_handle: instagram_handle.value,
-      address: address.value,
-      city: city.value,
-      province: province.value,
-      postal_code: postal_code.value,
-      denomination: denomination.value,
-      patron_saint_preference: patron_saint_preference.value,
-      preferred_payment_method: preferred_payment_method.value,
-    };
-
-    if (isEditMode.value && editingId.value !== null) {
-      await update(editingId.value, {
-        ...payload,
-      });
-      toast.success("Client berhasil diperbarui");
-    } else {
-      await create(payload);
-      toast.success("Client baru berhasil ditambahkan");
-    }
-    closeModal();
-  } catch (err: any) {
-    formError.value = err.response?.data?.error || "Gagal menyimpan data";
-  } finally {
-    isSubmitting.value = false;
-  }
-}
 async function handleDelete(item: ClientApi) {
   const confirmed = await confirm({
     title: "Hapus Klien",
@@ -182,9 +92,16 @@ async function handleDelete(item: ClientApi) {
 function buildMenuItems(item: ClientApi) {
   return [
     {
+      label: "Riwayat Pesanan",
+      icon: History,
+      command: () => {
+        historyClient.value = item;
+      },
+    },
+    {
       label: "Edit",
       icon: Pencil,
-      command: () => openEditModal(item),
+      command: () => openModal(item),
     },
     {
       label: "Hapus",
@@ -205,7 +122,7 @@ function buildMenuItems(item: ClientApi) {
           Klien
         </h1>
         <button
-          @click="openCreateModal"
+          @click="openModal(null)"
           class="flex items-center gap-2 px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] transition">
           <Plus :size="16" />
           Tambah
@@ -250,90 +167,13 @@ function buildMenuItems(item: ClientApi) {
         :total-items="filteredItems.length" />
     </div>
 
-    <ChildModalWrapper
+    <ClientHistoryModal
+      :client="historyClient"
+      @hide="historyClient = null" />
+
+    <ClientFormModal
       :visible="showModal"
-      :header-title="modalTitle"
-      width-class="w-full max-w-6xl"
-      @hide="closeModal">
-      <form @submit.prevent="handleAdd" class="space-y-4">
-        <div class="grid grid-cols-3 gap-4">
-          <InputTextComponent
-            v-model="name"
-            label="Nama Lengkap"
-            placeholder="Masukkan nama"
-            required />
-
-          <InputTextComponent
-            v-model="nickname"
-            label="Nickname"
-            placeholder="Masukkan nickname" />
-
-          <InputTextComponent
-            v-model="phone"
-            label="Telepon"
-            placeholder="Masukkan nomor telepon" />
-
-          <InputTextComponent
-            v-model="email"
-            label="Email"
-            placeholder="Masukkan email" />
-
-          <InputTextComponent
-            v-model="instagram_handle"
-            label="Instagram"
-            placeholder="Masukkan handle instagram" />
-
-          <InputTextComponent
-            v-model="address"
-            label="Alamat"
-            placeholder="Masukkan alamat" />
-
-          <InputTextComponent
-            v-model="city"
-            label="Kota"
-            placeholder="Masukkan kota" />
-
-          <InputTextComponent
-            v-model="province"
-            label="Provinsi"
-            placeholder="Masukkan provinsi" />
-
-          <InputTextComponent
-            v-model="postal_code"
-            label="Kode Pos"
-            placeholder="Masukkan kode pos" />
-
-          <InputTextComponent
-            v-model="denomination"
-            label="Denominasi"
-            placeholder="Masukkan denominasi" />
-
-          <InputTextComponent
-            v-model="patron_saint_preference"
-            label="Santo Pelindung"
-            placeholder="Masukkan santo pelindung pilihan" />
-
-          <InputTextComponent
-            v-model="preferred_payment_method"
-            label="Metode Pembayaran"
-            placeholder="Masukkan metode pembayaran pilihan" />
-
-          <div v-if="isEditMode"></div>
-        </div>
-
-        <p
-          v-if="formError"
-          class="text-sm text-[#B23A32] bg-[#B23A32]/10 px-3 py-2 rounded-lg">
-          {{ formError }}
-        </p>
-
-        <button
-          type="submit"
-          :disabled="isSubmitting"
-          class="w-full py-2.5 bg-[#7A1F2B] text-white rounded-lg font-medium hover:bg-[#5F1621] transition disabled:opacity-50">
-          {{ isSubmitting ? "Menyimpan..." : "Simpan" }}
-        </button>
-      </form>
-    </ChildModalWrapper>
+      :client="editingClient"
+      @hide="showModal = false" />
   </SidebarAppLayout>
 </template>

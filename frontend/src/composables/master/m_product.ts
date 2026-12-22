@@ -7,6 +7,8 @@ export interface MasterProduct {
   unit: string;
   description: string | null;
   is_active: boolean;
+  is_stocked: boolean;
+  min_stock: number;
   created_at: string;
   updated_at: string;
 }
@@ -15,6 +17,8 @@ interface CreateProductRequest {
   name: string;
   unit: string;
   description: string | null;
+  is_stocked: boolean;
+  min_stock: number;
 }
 
 interface UpdateProductRequest {
@@ -22,6 +26,8 @@ interface UpdateProductRequest {
   unit: string;
   description: string | null;
   is_active: boolean;
+  is_stocked: boolean;
+  min_stock: number;
 }
 
 interface ApiResponse<T> {

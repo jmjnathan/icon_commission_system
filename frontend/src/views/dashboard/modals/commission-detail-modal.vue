@@ -1,51 +1,30 @@
 <script setup lang="ts">
 import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
-import { Calendar, User, FileText } from "lucide-vue-next";
-import { computed } from "vue";
-
-interface CommissionItem {
-  id: number;
-  saint?: { name: string };
-  size?: { name: string; size: string };
-  material?: { name: string };
-  style?: { name: string };
-  price: number;
-  notes: string;
-}
-
-interface CommissionPhoto {
-  id: number;
-  file_url: string;
-}
-
-interface CommissionPayment {
-  id: number;
-  amount: number;
-  payment_type: string;
-  method: string;
-  paid_at: string;
-  notes: string;
-}
-
-interface CommissionDetail {
-  id: number;
-  client?: { name: string };
-  deadline: string;
-  notes: string;
-  status: string;
-  subtotal: number;
-  discount_type: string;
-  discount_value: number;
-  total_price: number;
-  payment_status: string;
-  items: CommissionItem[];
-  photos?: CommissionPhoto[];
-  payments?: CommissionPayment[];
-}
+import {
+  Calendar,
+  User,
+  FileText,
+  MessageCircle,
+  Printer,
+} from "lucide-vue-next";
+import CommissionProgress from "./commission-progress.vue";
+import CommissionTracking from "./commission-tracking.vue";
+import { whatsappLink } from "../../../utils/whatsapp";
+import { computed, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import {
+  useCommission,
+  type Commission,
+} from "../../../composables/commission/useCommission";
+import { useToast } from "../../../composables/etc/useToast";
+import { useConfirm } from "../../../composables/etc/useConfirm";
+import { apiError, formatRupiah } from "../../../utils/format";
+import { addOnLabel } from "../../../utils/pricing";
+import { materialCost } from "../../../utils/payment";
 
 const props = defineProps<{
   visible: boolean;
-  commission: CommissionDetail | null;
+  commission: Commission | null;
 }>();
 
 function formatDate(dateStr: string) {
@@ -62,14 +41,104 @@ function statusBadge(status: string) {
     in_progress: "bg-[#3B6FA8]/15 text-[#3B6FA8]",
     completed: "bg-[#4C8C5B]/15 text-[#4C8C5B]",
     delivered: "bg-[#8A7A5C]/15 text-[#8A7A5C]",
+    cancelled: "bg-[#B23A32]/15 text-[#B23A32]",
   };
   return map[status] || "bg-gray-100 text-gray-600";
 }
 
 const emit = defineEmits<{
   hide: [];
-  "add-payment": [commission: CommissionDetail];
+  "add-payment": [commission: Commission];
 }>();
+
+const router = useRouter();
+const toast = useToast();
+const { confirm } = useConfirm();
+const { cancel, remove } = useCommission();
+
+const isProduced = computed(() =>
+  ["in_progress", "completed", "delivered"].includes(
+    props.commission?.status ?? ""
+  )
+);
+const canEdit = computed(() => props.commission?.status !== "cancelled");
+const canCancel = computed(
+  () => !["cancelled", "delivered"].includes(props.commission?.status ?? "")
+);
+const canDelete = computed(
+  () => !isProduced.value && !props.commission?.payments?.length
+);
+
+const chatLink = computed(() =>
+  props.commission ? whatsappLink(props.commission) : null
+);
+
+// ===== Untung =====
+const cost = computed(() =>
+  props.commission ? materialCost(props.commission) : null
+);
+const profit = computed(
+  () => (props.commission?.total_price ?? 0) - (cost.value ?? 0)
+);
+
+// ===== Batal & hapus =====
+const showCancel = ref(false);
+const returnMaterials = ref(true);
+const isWorking = ref(false);
+
+const hasStockMaterials = computed(
+  () =>
+    isProduced.value &&
+    !!props.commission?.items.some((i) =>
+      i.materials?.some((m) => m.product_id !== null)
+    )
+);
+
+watch([() => props.visible, () => props.commission?.id], () => {
+  showCancel.value = false;
+  returnMaterials.value = true;
+});
+
+async function handleCancel() {
+  if (!props.commission) return;
+  isWorking.value = true;
+  try {
+    await cancel(props.commission.id, returnMaterials.value);
+    toast.success("Pesanan dibatalkan");
+    emit("hide");
+  } catch (err) {
+    toast.error(apiError(err, "Gagal membatalkan pesanan"));
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+async function handleDelete() {
+  if (!props.commission) return;
+  const { id, client } = props.commission;
+  const confirmed = await confirm({
+    title: "Hapus Pesanan",
+    message: `Yakin ingin menghapus pesanan #${id} (${client?.name})? Tindakan ini tidak dapat dibatalkan.`,
+    confirmLabel: "Ya, Hapus",
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  isWorking.value = true;
+  try {
+    await remove(id);
+    toast.success("Pesanan berhasil dihapus");
+    emit("hide");
+  } catch (err) {
+    toast.error(apiError(err, "Gagal menghapus pesanan"));
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+function handleEdit() {
+  router.push(`/transaction/commissions/${props.commission?.id}/edit`);
+}
 
 const remainingAmount = computed(() => {
   if (!props.commission) return 0;
@@ -140,6 +209,26 @@ function paymentTypeLabel(type: string) {
         </span>
       </div>
 
+      <!-- Dokumen & chat -->
+      <div class="flex flex-wrap gap-2 text-sm font-medium">
+        <RouterLink
+          :to="`/transaction/commissions/${commission.id}/invoice`"
+          target="_blank"
+          class="flex items-center gap-2 px-3 py-1.5 text-[#7A1F2B] border border-[#7A1F2B]/40 rounded-lg hover:bg-[#7A1F2B]/5 transition">
+          <Printer :size="14" />
+          Invoice
+        </RouterLink>
+        <a
+          v-if="chatLink"
+          :href="chatLink"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex items-center gap-2 px-3 py-1.5 text-[#4C8C5B] border border-[#4C8C5B]/40 rounded-lg hover:bg-[#4C8C5B]/5 transition">
+          <MessageCircle :size="14" />
+          Kabari via WhatsApp
+        </a>
+      </div>
+
       <!-- Foto Referensi -->
       <div v-if="commission.photos && commission.photos.length > 0">
         <p
@@ -189,13 +278,38 @@ function paymentTypeLabel(type: string) {
                 Style:
                 <span class="text-[#3A2E1F]">{{ item.style?.name }}</span>
               </p>
+              <p v-if="addOnLabel(item)">
+                Tambahan:
+                <span class="text-[#3A2E1F]">{{ addOnLabel(item) }}</span>
+              </p>
             </div>
             <p v-if="item.notes" class="text-xs text-[#8A7A5C] mt-2 italic">
               Catatan: {{ item.notes }}
             </p>
+            <ul
+              v-if="item.materials?.length"
+              class="mt-2 pt-2 border-t border-[#E5D9BF] text-xs text-[#6B5D45] space-y-1">
+              <li
+                v-for="m in item.materials"
+                :key="m.id"
+                class="flex justify-between">
+                <span>
+                  {{ m.material_component_variant?.material_component?.name }}
+                  {{ m.material_component_variant?.specification }} ×
+                  {{ m.quantity }} {{ m.material_component_variant?.unit }}
+                </span>
+                <span>Rp {{ m.total_cost.toLocaleString("id-ID") }}</span>
+              </li>
+            </ul>
           </div>
         </div>
       </div>
+
+      <CommissionProgress
+        :commission-id="commission.id"
+        :status="commission.status" />
+
+      <CommissionTracking :commission-id="commission.id" />
 
       <!-- Total -->
       <div class="flex justify-end pt-4 border-t border-[#E5D9BF]">
@@ -268,9 +382,18 @@ function paymentTypeLabel(type: string) {
               </p>
               <p class="text-xs text-[#8A7A5C]">{{ formatDate(p.paid_at) }}</p>
             </div>
-            <span class="text-[#4C8C5B] font-semibold"
-              >+ Rp {{ p.amount.toLocaleString("id-ID") }}</span
-            >
+            <div class="flex items-center gap-3">
+              <span class="text-[#4C8C5B] font-semibold"
+                >+ Rp {{ p.amount.toLocaleString("id-ID") }}</span
+              >
+              <RouterLink
+                :to="`/transaction/commissions/${commission.id}/receipt/${p.id}`"
+                target="_blank"
+                class="flex items-center gap-1 text-xs font-medium text-[#7A1F2B] hover:underline">
+                <Printer :size="12" />
+                Kuitansi
+              </RouterLink>
+            </div>
           </div>
         </div>
 
@@ -283,10 +406,102 @@ function paymentTypeLabel(type: string) {
         </div>
 
         <button
-          v-if="commission.payment_status !== 'paid'"
+          v-if="commission.payment_status !== 'paid' && canEdit"
           @click="emit('add-payment', commission)"
           class="w-full mt-3 py-2 text-sm font-medium text-[#7A1F2B] border border-[#7A1F2B]/40 rounded-lg hover:bg-[#7A1F2B]/5 transition">
           + Catat Pembayaran
+        </button>
+      </div>
+
+      <!-- Untung -->
+      <div
+        v-if="commission.status !== 'cancelled'"
+        class="pt-4 border-t border-[#E5D9BF] space-y-1 text-sm">
+        <p
+          class="text-xs font-semibold text-[#8A7A5C] uppercase tracking-wide mb-2">
+          Perkiraan Untung
+        </p>
+        <p v-if="cost === null" class="text-[#8A7A5C]">
+          Bahan belum dicatat, jadi untung belum bisa dihitung.
+        </p>
+        <template v-else>
+          <div class="flex justify-between text-[#6B5D45]">
+            <span>Total tagihan</span>
+            <span>{{ formatRupiah(commission.total_price) }}</span>
+          </div>
+          <div class="flex justify-between text-[#6B5D45]">
+            <span>Biaya bahan</span>
+            <span>- {{ formatRupiah(cost) }}</span>
+          </div>
+          <div
+            class="flex justify-between font-semibold"
+            :class="profit >= 0 ? 'text-[#4C8C5B]' : 'text-[#B23A32]'">
+            <span>Untung</span>
+            <span>{{ formatRupiah(profit) }}</span>
+          </div>
+        </template>
+      </div>
+
+      <!-- Aksi -->
+      <div
+        v-if="showCancel"
+        class="p-4 rounded-lg bg-[#B23A32]/5 border border-[#B23A32]/20 space-y-3 text-sm">
+        <p class="text-[#3A2E1F]">
+          Batalkan pesanan ini? Pesanan yang batal tidak bisa diaktifkan lagi.
+          <template v-if="commission.payments?.length">
+            Pembayaran yang sudah masuk tetap tercatat; kalau uangnya
+            dikembalikan, catat di Arus Kas Keluar.
+          </template>
+        </p>
+        <label
+          v-if="hasStockMaterials"
+          class="flex items-center gap-2 text-[#3A2E1F] cursor-pointer">
+          <input
+            v-model="returnMaterials"
+            type="checkbox"
+            class="accent-[#C9A24B]" />
+          Bahan masih utuh, kembalikan ke gudang
+        </label>
+        <div class="flex justify-end gap-3">
+          <button
+            type="button"
+            @click="showCancel = false"
+            class="px-4 py-2 font-medium text-[#6B5D45] rounded-lg hover:bg-[#E5D9BF]/50 transition">
+            Tidak Jadi
+          </button>
+          <button
+            type="button"
+            @click="handleCancel"
+            :disabled="isWorking"
+            class="px-4 py-2 font-medium text-white bg-[#B23A32] rounded-lg hover:bg-[#8F2E27] transition disabled:opacity-50">
+            Ya, Batalkan Pesanan
+          </button>
+        </div>
+      </div>
+      <div
+        v-else-if="canEdit || canDelete"
+        class="flex justify-end gap-3 pt-4 border-t border-[#E5D9BF] text-sm font-medium">
+        <button
+          v-if="canDelete"
+          type="button"
+          @click="handleDelete"
+          :disabled="isWorking"
+          class="px-4 py-2 text-[#B23A32] rounded-lg hover:bg-[#B23A32]/5 transition disabled:opacity-50">
+          Hapus
+        </button>
+        <button
+          v-if="canCancel"
+          type="button"
+          @click="showCancel = true"
+          class="px-4 py-2 text-[#B23A32] border border-[#B23A32]/40 rounded-lg hover:bg-[#B23A32]/5 transition">
+          Batalkan Pesanan
+        </button>
+        <button
+          v-if="canEdit"
+          type="button"
+          @click="handleEdit"
+          class="px-4 py-2 text-white bg-[#7A1F2B] rounded-lg hover:bg-[#5F1621] transition">
+          Edit
         </button>
       </div>
     </div>

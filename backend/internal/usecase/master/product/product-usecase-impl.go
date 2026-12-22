@@ -120,6 +120,8 @@ func (u *productUsecase) Create(
 		Unit:        unit,
 		Description: req.Description,
 		IsActive:    true,
+		IsStocked:   req.IsStocked == nil || *req.IsStocked,
+		MinStock:    req.MinStock,
 	}
 
 	err := u.repository.Create(product)
@@ -158,6 +160,20 @@ func (u *productUsecase) Update(
 		return nil, errors.New("product unit is required")
 	}
 
+	if req.IsStocked != nil && *req.IsStocked != product.IsStocked {
+		if !*req.IsStocked {
+			used, err := u.repository.IsUsedInStock(uint(id))
+			if err != nil {
+				return nil, err
+			}
+			if used {
+				return nil, errors.New("produk ini sudah dipakai di gudang, jadi harus tetap barang stok")
+			}
+		}
+		product.IsStocked = *req.IsStocked
+	}
+
+	product.MinStock = req.MinStock
 	product.Name = name
 	product.Unit = unit
 	product.Description = req.Description
@@ -187,6 +203,14 @@ func (u *productUsecase) Delete(
 		return err
 	}
 
+	used, err := u.repository.IsUsed(uint(id))
+	if err != nil {
+		return err
+	}
+	if used {
+		return errors.New("produk sudah dipakai di transaksi, ubah statusnya menjadi non-aktif saja")
+	}
+
 	return u.repository.Delete(uint(id))
 }
 
@@ -200,6 +224,8 @@ func mapProductResponse(
 		Unit:        product.Unit,
 		Description: product.Description,
 		IsActive:    product.IsActive,
+		IsStocked:   product.IsStocked,
+		MinStock:    product.MinStock,
 		CreatedAt:   product.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   product.UpdatedAt.Format(time.RFC3339),
 	}

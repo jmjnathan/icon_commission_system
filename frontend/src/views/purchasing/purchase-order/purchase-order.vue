@@ -10,6 +10,7 @@ import OverlayMenu from "../../../components/button/overlay-menu.vue";
 import InputTextComponent from "../../../components/input-text/input-text-component.vue";
 
 import { usePurchaseOrder } from "../../../composables/purchasing/purchase-order/usePurchaseOrder.ts";
+import { purchaseOrderStatus } from "./status";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
 
@@ -26,7 +27,16 @@ const { items, isLoading, fetchAll, remove } = usePurchaseOrder();
 const toast = useToast();
 const { confirm } = useConfirm();
 
-const activeTab = ref<"draft" | "complete">("draft");
+const tabs = [
+  { key: "draft", label: "Draft", statuses: ["draft"] },
+  { key: "ordered", label: "Dipesan", statuses: ["ordered"] },
+  {
+    key: "done",
+    label: "Selesai",
+    statuses: ["received", "closed", "cancelled"],
+  },
+];
+const activeTab = ref(tabs[0]);
 
 const documentNoFilter = ref("");
 const dateFrom = ref("");
@@ -51,10 +61,7 @@ const filteredItems = computed(() => {
   const documentNo = documentNoFilter.value.trim().toLowerCase();
 
   return items.value.filter((item) => {
-    const statusMatch =
-      activeTab.value === "draft"
-        ? item.status === "draft"
-        : item.status === "ordered";
+    const statusMatch = activeTab.value.statuses.includes(item.status);
 
     const documentNoMatch =
       documentNo === "" || item.document_no.toLowerCase().includes(documentNo);
@@ -115,6 +122,11 @@ const columns: Column[] = [
     label: "Vendor",
   },
   {
+    key: "is_paid",
+    label: "Pembayaran",
+    align: "center",
+  },
+  {
     key: "total",
     label: "Total",
     align: "right",
@@ -143,30 +155,6 @@ function formatCurrency(value: number) {
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(value);
-}
-
-function statusBadge(status: string) {
-  if (status === "draft") {
-    return "bg-[#C9A24B]/15 text-[#9A761F]";
-  }
-
-  if (status === "ordered") {
-    return "bg-[#4C8C5B]/15 text-[#4C8C5B]";
-  }
-
-  return "bg-[#8A7A60]/15 text-[#6B5D45]";
-}
-
-function statusLabel(status: string) {
-  if (status === "draft") {
-    return "DRAFT";
-  }
-
-  if (status === "ordered") {
-    return "COMPLETE";
-  }
-
-  return status.toUpperCase();
 }
 
 /* =========================
@@ -242,7 +230,7 @@ function buildMenuItems(item: any) {
 
       <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl font-semibold text-[#3A2E1F]">
-          Pemesanan Barang Baku
+          Pemesanan Bahan Baku
         </h1>
 
         <button
@@ -259,27 +247,17 @@ function buildMenuItems(item: any) {
 
       <div class="flex items-center gap-1 border-b border-[#E5D9BF] mb-6">
         <button
+          v-for="tab in tabs"
+          :key="tab.key"
           type="button"
-          @click="activeTab = 'draft'"
+          @click="activeTab = tab"
           class="px-5 py-3 text-sm font-medium border-b-2 transition"
           :class="
-            activeTab === 'draft'
+            activeTab.key === tab.key
               ? 'text-[#7A1F2B] border-[#7A1F2B]'
               : 'text-[#8A7A60] border-transparent hover:text-[#3A2E1F]'
           ">
-          Draft
-        </button>
-
-        <button
-          type="button"
-          @click="activeTab = 'complete'"
-          class="px-5 py-3 text-sm font-medium border-b-2 transition"
-          :class="
-            activeTab === 'complete'
-              ? 'text-[#7A1F2B] border-[#7A1F2B]'
-              : 'text-[#8A7A60] border-transparent hover:text-[#3A2E1F]'
-          ">
-          Complete
+          {{ tab.label }}
         </button>
       </div>
 
@@ -360,8 +338,8 @@ function buildMenuItems(item: any) {
         <template #status="{ item }">
           <span
             class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold"
-            :class="statusBadge(item.status)">
-            {{ statusLabel(item.status) }}
+            :class="purchaseOrderStatus(item.status).badge">
+            {{ purchaseOrderStatus(item.status).label }}
           </span>
         </template>
 
@@ -369,6 +347,10 @@ function buildMenuItems(item: any) {
 
         <template #order_date="{ item }">
           {{ formatDate(item.order_date) }}
+        </template>
+
+        <template #is_paid="{ item }">
+          {{ item.is_paid ? "Sudah dibayar" : "Belum" }}
         </template>
 
         <!-- TOTAL -->

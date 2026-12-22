@@ -74,6 +74,7 @@ function handleBlur() {
       :maxlength="maxLength"
       @input="handleInput"
       @blur="handleBlur"
+      @keydown.enter="handleBlur"
       class="w-full px-4 py-2.5 bg-white border rounded-lg text-sm text-[#3A2E1F] placeholder-[#B0A588] focus:outline-none focus:ring-2 transition disabled:bg-[#F5EFE3] disabled:cursor-not-allowed"
       :class="
         errorMessage

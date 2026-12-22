@@ -11,6 +11,14 @@ export interface PurchaseOrderItem {
   unit_price: number;
   subtotal: number;
   remark: string | null;
+  unit: string;
+  is_stocked: boolean;
+  received_quantity: number;
+}
+
+export interface PurchaseOrderPayment {
+  payment_date: string;
+  payment_method: string;
 }
 
 export interface PurchaseOrder {
@@ -22,6 +30,7 @@ export interface PurchaseOrder {
   status: string;
   remark: string | null;
   total: number;
+  is_paid: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -122,10 +131,20 @@ export function usePurchaseOrder() {
     return response.data.data;
   }
 
-  async function submit(id: number) {
-    const response = await api.post(`/purchase-order/${id}/submit`);
+  async function submit(id: number, payment: PurchaseOrderPayment | null) {
+    await api.post(`/purchase-order/${id}/submit`, { payment });
+  }
 
-    return response.data;
+  async function pay(id: number, payment: PurchaseOrderPayment) {
+    await api.post(`/purchase-order/${id}/payment`, payment);
+  }
+
+  async function close(id: number) {
+    await api.post(`/purchase-order/${id}/close`);
+  }
+
+  async function cancel(id: number) {
+    await api.post(`/purchase-order/${id}/cancel`);
   }
 
   async function remove(id: number) {
@@ -156,6 +175,9 @@ export function usePurchaseOrder() {
     create,
     update,
     submit,
+    pay,
+    close,
+    cancel,
     remove,
     searchProduct,
   };

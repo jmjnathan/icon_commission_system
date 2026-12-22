@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from "vue";
+import { onMounted, computed, ref, watch } from "vue";
 import AppLayout from "../../components/layout/sidebar-app-layout.vue";
 import DataTablesComponent from "../../components/tables/data-tables-component.vue";
 import OverlayMenu from "../../components/button/overlay-menu.vue";
@@ -7,9 +7,11 @@ import CommissionDetailModal from ".././dashboard/modals/commission-detail-modal
 import { useCommission } from "../../composables/commission/useCommission";
 import { useToast } from "../../composables/etc/useToast";
 import { printShippingLabel } from "../../utils/print-label.ts";
-import { Eye, Printer, CheckCircle2, PackageCheck } from "lucide-vue-next";
+import { Eye, Printer, CheckCircle2, PackageCheck, XCircle } from "lucide-vue-next";
 import InputTextComponent from "../../components/input-text/input-text-component.vue";
 import PaginationComponent from "../../components/pagination/pagination-component.vue";
+import { formatRupiah, toDateInput } from "../../utils/format";
+import { materialCost, remainingAmount } from "../../utils/payment";
 import PaymentModal from "../transaction/commission/payment-modal.vue";
 
 interface Column {
@@ -51,7 +53,8 @@ function closePaymentModal() {
 const historyCommissions = computed(() => {
   return commissions.value.filter((c) => {
     // hanya history
-    if (!["completed", "delivered"].includes(c.status)) return false;
+    if (!["completed", "delivered", "cancelled"].includes(c.status))
+      return false;
 
     // status
     if (selectedStatus.value !== "all" && c.status !== selectedStatus.value)
@@ -71,19 +74,10 @@ const historyCommissions = computed(() => {
     }
 
     // tanggal
-    const created = new Date(c.order_date);
+    const created = toDateInput(new Date(c.order_date));
 
-    if (startDate.value) {
-      const start = new Date(startDate.value);
-      start.setHours(0, 0, 0, 0);
-      if (created < start) return false;
-    }
-
-    if (endDate.value) {
-      const end = new Date(endDate.value);
-      end.setHours(23, 59, 59, 999);
-      if (created > end) return false;
-    }
+    if (startDate.value && created < startDate.value) return false;
+    if (endDate.value && created > endDate.value) return false;
 
     return true;
   });
@@ -107,11 +101,13 @@ function statusBadge(status: string) {
   const map: Record<string, string> = {
     completed: "bg-[#4C8C5B]/15 text-[#4C8C5B]",
     delivered: "bg-[#8A7A5C]/15 text-[#8A7A5C]",
+    cancelled: "bg-[#B23A32]/15 text-[#B23A32]",
   };
   return map[status] || "bg-gray-100 text-gray-600";
 }
 
 function statusIcon(status: string) {
+  if (status === "cancelled") return XCircle;
   return status === "completed" ? CheckCircle2 : PackageCheck;
 }
 
@@ -121,6 +117,7 @@ const columns: Column[] = [
   { key: "subject", label: "Subjek & Detail Ikon" },
   { key: "deadline", label: "Deadline" },
   { key: "total_price", label: "Total Harga" },
+  { key: "profit", label: "Perkiraan Untung" },
   { key: "status", label: "Status", align: "center" },
 ];
 
@@ -175,19 +172,34 @@ function buildMenuItems(item: any) {
   return menu;
 }
 
+function profitOf(item: any): number | null {
+  const cost = materialCost(item);
+  if (cost === null || item.status === "cancelled") return null;
+  return item.total_price - cost;
+}
+
+// Pesanan batal tetap tampil di daftar, tapi bukan penghasilan.
+const soldCommissions = computed(() =>
+  historyCommissions.value.filter((c) => c.status !== "cancelled")
+);
+
 const grossIncome = computed(() =>
-  historyCommissions.value.reduce(
+  soldCommissions.value.reduce(
     (total, item) => total + Number(item.total_price || 0),
     0
   )
 );
 
 const totalIcons = computed(() =>
-  historyCommissions.value.reduce((sum, c) => sum + (c.items?.length || 0), 0)
+  soldCommissions.value.reduce((sum, c) => sum + (c.items?.length || 0), 0)
 );
 
 const currentPage = ref(1);
 const perPage = ref(50);
+watch([search, selectedStatus, startDate, endDate, perPage], () => {
+  currentPage.value = 1;
+});
+
 const paginatedItems = computed(() => {
   const start = (currentPage.value - 1) * perPage.value;
 
@@ -229,11 +241,19 @@ const paginatedItems = computed(() => {
 
             <div
               class="mt-2 h-11.5 rounded-xl border border-[#E8DCC7] flex items-center px-4">
-              <input class="flex-1 outline-none bg-transparent" type="date" />
+              <input
+                v-model="startDate"
+                aria-label="Dari tanggal"
+                class="flex-1 min-w-0 outline-none bg-transparent"
+                type="date" />
 
               <span class="mx-3 text-[#8A7A5C]">—</span>
 
-              <input class="flex-1 outline-none bg-transparent" type="date" />
+              <input
+                v-model="endDate"
+                aria-label="Sampai tanggal"
+                class="flex-1 min-w-0 outline-none bg-transparent"
+                type="date" />
             </div>
           </div>
         </div>
@@ -242,7 +262,7 @@ const paginatedItems = computed(() => {
             Status
           </label>
 
-          <div class="flex gap-6">
+          <div class="flex flex-wrap gap-x-6 gap-y-2">
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="selectedStatus" type="radio" value="all" />
               Semua
@@ -256,6 +276,11 @@ const paginatedItems = computed(() => {
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="selectedStatus" type="radio" value="delivered" />
               Dikirim
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="selectedStatus" type="radio" value="cancelled" />
+              Dibatalkan
             </label>
           </div>
         </div>
@@ -304,7 +329,7 @@ const paginatedItems = computed(() => {
             <div class="text-center">
               <p class="text-[#8A7A5C]">Transaksi</p>
               <p class="text-2xl font-bold text-[#3A2E1F]">
-                {{ historyCommissions.length }}
+                {{ soldCommissions.length }}
               </p>
             </div>
 
@@ -323,12 +348,12 @@ const paginatedItems = computed(() => {
         <PaginationComponent
           v-model:current-page="currentPage"
           v-model:per-page="perPage"
-          :total-items="paginatedItems.length" />
+          :total-items="historyCommissions.length" />
       </div>
 
       <DataTablesComponent
         :columns="columns"
-        :items="historyCommissions"
+        :items="paginatedItems"
         :is-loading="isLoading"
         empty-message="Belum ada riwayat transaksi."
         row-key="id">
@@ -356,6 +381,15 @@ const paginatedItems = computed(() => {
           </span>
         </template>
 
+        <template #profit="{ item }">
+          <span
+            :class="
+              (profitOf(item) ?? 0) < 0 ? 'text-[#B23A32]' : 'text-[#4C8C5B]'
+            ">
+            {{ profitOf(item) === null ? "-" : formatRupiah(profitOf(item)!) }}
+          </span>
+        </template>
+
         <template #status="{ item }">
           <span
             class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold"
@@ -369,7 +403,7 @@ const paginatedItems = computed(() => {
         <PaginationComponent
           v-model:current-page="currentPage"
           v-model:per-page="perPage"
-          :total-items="paginatedItems.length" />
+          :total-items="historyCommissions.length" />
       </div>
     </div>
 
@@ -383,11 +417,8 @@ const paginatedItems = computed(() => {
       :visible="showPaymentModal"
       :commission-id="paymentCommission?.id ?? null"
       :remaining-amount="
-  paymentCommission
-    ? paymentCommission.total_price -
-      (paymentCommission.payments || []).reduce((s: number, p: any) => s + p.amount, 0)
-    : 0
-"
+        paymentCommission ? remainingAmount(paymentCommission) : 0
+      "
       @hide="closePaymentModal" />
   </AppLayout>
 </template>

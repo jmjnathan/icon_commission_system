@@ -38,6 +38,8 @@ const name = ref("");
 const unit = ref("");
 const description = ref("");
 const is_active = ref(true);
+const is_stocked = ref(true);
+const min_stock = ref<number | "">(0);
 
 const isSubmitting = ref(false);
 const formError = ref("");
@@ -116,6 +118,10 @@ const columns: Column[] = [
     label: "Deskripsi",
   },
   {
+    key: "is_stocked",
+    label: "Barang Stok",
+  },
+  {
     key: "is_active",
     label: "Status",
   },
@@ -142,6 +148,8 @@ function resetForm() {
   unit.value = "";
   description.value = "";
   is_active.value = true;
+  is_stocked.value = true;
+  min_stock.value = 0;
 
   formError.value = "";
 }
@@ -158,6 +166,8 @@ function openEditModal(item: MasterProduct) {
   unit.value = item.unit;
   description.value = item.description ?? "";
   is_active.value = item.is_active;
+  is_stocked.value = item.is_stocked;
+  min_stock.value = item.min_stock;
 
   formError.value = "";
   showModal.value = true;
@@ -193,6 +203,8 @@ async function handleAdd() {
         unit: unit.value.trim(),
         description: description.value.trim(),
         is_active: is_active.value,
+        is_stocked: is_stocked.value,
+        min_stock: is_stocked.value ? Number(min_stock.value) : 0,
       });
 
       toast.success("Product berhasil diperbarui");
@@ -201,6 +213,8 @@ async function handleAdd() {
         name: name.value.trim(),
         unit: unit.value.trim(),
         description: description.value.trim(),
+        is_stocked: is_stocked.value,
+        min_stock: is_stocked.value ? Number(min_stock.value) : 0,
       });
 
       toast.success("Product berhasil ditambahkan");
@@ -362,6 +376,10 @@ function buildMenuItems(item: MasterProduct) {
           <OverlayMenu :items="buildMenuItems(item)" />
         </template>
 
+        <template #is_stocked="{ item }">
+          {{ item.is_stocked ? "Ya" : "Tidak" }}
+        </template>
+
         <!-- STATUS -->
         <template #is_active="{ item }">
           <span
@@ -425,6 +443,34 @@ function buildMenuItems(item: MasterProduct) {
             rows="4"
             placeholder="Masukkan deskripsi product"
             class="w-full px-4 py-2.5 bg-white border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] placeholder-[#B0A588] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40 focus:border-[#C9A24B] transition resize-none" />
+        </div>
+
+        <!-- STOK -->
+        <div class="grid grid-cols-2 gap-4 items-end">
+          <label
+            class="flex items-start gap-2 text-sm text-[#3A2E1F] cursor-pointer">
+            <input
+              v-model="is_stocked"
+              type="checkbox"
+              class="mt-1 accent-[#C9A24B]" />
+            <span>
+              Barang stok
+              <span class="block text-xs text-[#8A7A5C]">
+                Matikan untuk jasa seperti ongkos kirim
+              </span>
+            </span>
+          </label>
+          <label
+            v-if="is_stocked"
+            class="block text-xs font-medium text-[#6B5D45]">
+            Stok Minimum
+            <input
+              v-model.number="min_stock"
+              type="number"
+              min="0"
+              step="any"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
         </div>
 
         <!-- STATUS -->

@@ -1,12 +1,14 @@
 package master
 
 import (
+	"errors"
 	"time"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/master"
 	admin "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master"
 	repository "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/master"
+	productRepo "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/master/product"
 )
 
 type MaterialComponentVariantUsecase interface {
@@ -32,14 +34,17 @@ type MaterialComponentVariantUsecase interface {
 }
 
 type materialComponentVariantUsecase struct {
-	repo repository.MaterialComponentVariantRepository
+	repo        repository.MaterialComponentVariantRepository
+	productRepo productRepo.ProductRepository
 }
 
 func NewMaterialComponentVariantUsecase(
 	repo repository.MaterialComponentVariantRepository,
+	productRepo productRepo.ProductRepository,
 ) MaterialComponentVariantUsecase {
 	return &materialComponentVariantUsecase{
-		repo: repo,
+		repo:        repo,
+		productRepo: productRepo,
 	}
 }
 
@@ -58,11 +63,39 @@ func (u *materialComponentVariantUsecase) GetByMaterialComponentID(
 	)
 }
 
+func (u *materialComponentVariantUsecase) validateProduct(productID *int) error {
+	if productID == nil {
+		return nil
+	}
+
+	product, err := u.productRepo.FindByID(uint(*productID))
+	if err != nil {
+		return errors.New("produk gudang tidak ditemukan")
+	}
+
+	if !product.IsStocked {
+		return errors.New("produk yang dipilih bukan barang stok")
+	}
+
+	return nil
+}
+
+func stockRatio(ratio float64) float64 {
+	if ratio <= 0 {
+		return 1
+	}
+	return ratio
+}
+
 func (u *materialComponentVariantUsecase) Create(
 	materialComponentID uint,
 	req dto.MaterialComponentVariantRequest,
 	username string,
 ) (*entity.MaterialComponentVariant, error) {
+
+	if err := u.validateProduct(req.ProductID); err != nil {
+		return nil, err
+	}
 
 	variant := &entity.MaterialComponentVariant{
 		MaterialComponentID: materialComponentID,
@@ -73,6 +106,8 @@ func (u *materialComponentVariantUsecase) Create(
 		Unit:                req.Unit,
 		UnitPrice:           req.UnitPrice,
 		Remark:              req.Remark,
+		ProductID:           req.ProductID,
+		StockRatio:          stockRatio(req.StockRatio),
 
 		BaseModel: admin.BaseModel{
 			Status:          "Active",
@@ -100,6 +135,10 @@ func (u *materialComponentVariantUsecase) Update(
 		return nil, err
 	}
 
+	if err := u.validateProduct(req.ProductID); err != nil {
+		return nil, err
+	}
+
 	variant.Specification = req.Specification
 	variant.Length = req.Length
 	variant.Width = req.Width
@@ -107,7 +146,11 @@ func (u *materialComponentVariantUsecase) Update(
 	variant.Unit = req.Unit
 	variant.UnitPrice = req.UnitPrice
 	variant.Remark = req.Remark
-	variant.Status = req.Status
+	variant.ProductID = req.ProductID
+	variant.StockRatio = stockRatio(req.StockRatio)
+	if req.Status != "" {
+		variant.Status = req.Status
+	}
 
 	variant.UpdatedUsername = username
 	variant.UpdatedAt = time.Now()

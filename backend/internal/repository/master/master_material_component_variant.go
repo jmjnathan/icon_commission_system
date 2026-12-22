@@ -36,6 +36,7 @@ func (r *materialComponentVariantRepository) FindAll() ([]entity.MaterialCompone
 
 	err := r.db.
 		Preload("MaterialComponent").
+		Preload("Product").
 		Where("status = ?", "Active").
 		Order("material_component_id ASC").
 		Order("id ASC").
@@ -57,6 +58,7 @@ func (r *materialComponentVariantRepository) FindByMaterialComponentID(
 	var variants []entity.MaterialComponentVariant
 
 	err := r.db.
+		Preload("Product").
 		Where("material_component_id = ?", materialComponentID).
 		Order("id ASC").
 		Find(&variants).Error

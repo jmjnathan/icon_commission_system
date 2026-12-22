@@ -5,33 +5,23 @@ import router from "../router";
 const isLoading = ref(false);
 const errorMessage = ref("");
 
+function saveSession(data: { token: string; username: string; role: string }) {
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("username", data.username);
+  localStorage.setItem("role", data.role);
+}
+
 export function useAuth() {
   async function login(username: string, password: string) {
     isLoading.value = true;
     errorMessage.value = "";
 
     try {
-      console.log("🚀 LOGIN REQUEST", {
-        username,
-        password,
-      });
-
       const response = await api.post("/login", { username, password });
 
-      console.log("✅ LOGIN RESPONSE", response.status, response.data);
-
-      const token = response.data.data.token;
-
-      localStorage.setItem("token", token);
-      localStorage.setItem("username", response.data.data.username);
-
+      saveSession(response.data.data);
       router.push("/");
     } catch (err: any) {
-      console.error("❌ LOGIN ERROR", err);
-      console.error("Status:", err.response?.status);
-      console.error("Response:", err.response?.data);
-      console.error("Request:", err.config);
-
       errorMessage.value =
         err.response?.data?.error || "Login gagal, coba lagi";
     } finally {
@@ -39,11 +29,20 @@ export function useAuth() {
     }
   }
 
+  async function changePassword(current: string, next: string) {
+    const response = await api.put("/me/password", {
+      current_password: current,
+      new_password: next,
+    });
+    saveSession(response.data.data);
+  }
+
   function logout() {
     localStorage.removeItem("token");
     localStorage.removeItem("username");
+    localStorage.removeItem("role");
     router.push("/login");
   }
 
-  return { login, logout, isLoading, errorMessage };
+  return { login, logout, changePassword, isLoading, errorMessage };
 }

@@ -1,6 +1,7 @@
 package cashout
 
 import (
+	"errors"
 	"time"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/cashflow/cashout"
@@ -59,6 +60,10 @@ func (u *cashOutUsecase) Update(id uint, req dto.CashOutRequest, username string
 	item, err := u.repo.FindByID(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if item.PurchaseOrderID != nil {
+		return nil, errors.New("pengeluaran dari purchase order tidak bisa diedit; hapus lalu catat ulang dari dokumennya")
 	}
 
 	date, err := time.Parse("2006-01-02", req.Date)

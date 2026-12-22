@@ -1,55 +1,66 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
+	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
+	repository "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/admin"
+	"github.com/nathanchristiawan02/icon-commission-system-backend/pkg"
+	"gorm.io/gorm"
 )
 
-func JWTAuthMiddleware() gin.HandlerFunc {
+func JWTAuthMiddleware(users repository.AdminRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 
 		if authHeader == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Token not found"})
-			c.Abort()
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Token not found"})
 			return
 		}
 
 		// Format header: "Bearer <token>"
 		parts := strings.Split(authHeader, " ")
 		if len(parts) != 2 || parts[0] != "Bearer" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Token format is incorrect"})
-			c.Abort()
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Token format is incorrect"})
 			return
 		}
 
-		tokenString := parts[1]
-
-		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-			return []byte(os.Getenv("JWT_SECRET")), nil
-		})
-
-		if err != nil || !token.Valid {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid Token or expired"})
-			c.Abort()
+		claims, err := pkg.ParseToken(parts[1])
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid Token or expired"})
 			return
 		}
 
-		claims, ok := token.Claims.(jwt.MapClaims)
-		if !ok {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid Token"})
-			c.Abort()
+		// Dibaca dari database supaya akun yang dihapus atau diganti perannya
+		// langsung kehilangan akses, tidak menunggu token kedaluwarsa.
+		user, err := users.FindByID(claims.AdminID)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Gagal memeriksa akun"})
+			return
+		}
+		if err != nil || user.TokenVersion != claims.TokenVersion {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Sesi sudah berakhir, silakan login lagi"})
 			return
 		}
 
-		// Simpan info admin ke context, biar bisa dipakai di handler lain
-		c.Set("admin_id", claims["admin_id"])
-		c.Set("username", claims["username"])
+		c.Set("admin_id", user.ID)
+		c.Set("username", user.Username)
+		c.Set("role", user.Role)
 
+		c.Next()
+	}
+}
+
+// RequireAdmin menolak semua akun selain admin.
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetString("role") != entity.RoleAdmin {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Hanya admin yang boleh membuka bagian ini"})
+			return
+		}
 		c.Next()
 	}
 }

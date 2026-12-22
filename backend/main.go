@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"os"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -41,6 +43,11 @@ import (
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/cashflow/cashout"
 	cashoutUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/cashflow/cashout"
 
+	inventoryHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/inventory"
+	inventoryRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/inventory"
+	inventoryRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/inventory"
+	inventoryUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/inventory"
+
 	purchaseOrderHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/purchasing/purchase-order"
 	purchaseOrderRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/purchasing/purchase-order"
 	purchaseOrderRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/purchasing/purchase-order"
@@ -59,6 +66,7 @@ func main() {
 	adminRepository := adminRepo.NewAdminRepository(config.DB)
 	authUC := adminUsecase.NewAuthUsecase(adminRepository)
 	authH := adminHandler.NewAuthHandler(authUC)
+	userH := adminHandler.NewUserHandler(adminUsecase.NewUserUsecase(adminRepository))
 
 	// Master Size
 	masterSizeRepository := masterRepo.NewMasterSizeRepository(config.DB)
@@ -97,9 +105,12 @@ func main() {
 	materialComponentVariantRepository :=
 		masterRepo.NewMaterialComponentVariantRepository(config.DB)
 
+	productRepository := productRepoPkg.NewProductRepository(config.DB)
+
 	materialComponentVariantUC :=
 		masterUsecase.NewMaterialComponentVariantUsecase(
 			materialComponentVariantRepository,
+			productRepository,
 		)
 
 	materialComponentVariantH :=
@@ -107,12 +118,10 @@ func main() {
 			materialComponentVariantUC,
 		)
 
-	productRepository := productRepoPkg.NewProductRepository(config.DB)
-
 	productUC := productUsecasePkg.NewProductUsecase(
 		productRepository,
 	)
-		
+
 	productH := productHandlerPkg.NewProductHandler(
 		productUC,
 	)
@@ -124,7 +133,11 @@ func main() {
 
 	// Commission
 	commissionRepository := commissionRepoPkg.NewCommissionRepository(config.DB)
-	commissionUC := commissionUsecasePkg.NewCommissionUsecase(commissionRepository)
+	commissionUC := commissionUsecasePkg.NewCommissionUsecase(
+		commissionRepository,
+		materialComponentVariantRepository,
+		masterSizeRepository,
+	)
 	commissionH := commissionHandlerPkg.NewCommissionHandler(commissionUC)
 
 	commissionItemMaterialRepository :=
@@ -133,7 +146,8 @@ func main() {
 	commissionItemMaterialUseCase :=
 		commissionUsecasePkg.NewCommissionItemMaterialUsecase(
 			commissionItemMaterialRepository,
-			masterRepo.NewMaterialComponentVariantRepository(config.DB),
+			commissionRepository,
+			materialComponentVariantRepository,
 		)
 
 	commissionItemMaterialHandler :=
@@ -160,10 +174,23 @@ func main() {
 			purchaseOrderUC,
 		)
 
+	// Inventory
+	inventoryH := inventoryHandlerPkg.NewInventoryHandler(
+		inventoryUsecasePkg.NewInventoryUsecase(
+			inventoryRepoPkg.NewInventoryRepository(config.DB),
+		),
+	)
+
 	r := gin.Default()
 
+	// Alamat pengunjung dipakai membatasi login, jadi jangan percaya header
+	// X-Forwarded-For yang bisa diisi siapa saja.
+	if err := r.SetTrustedProxies(nil); err != nil {
+		log.Fatal("Gagal mengatur proxy: ", err)
+	}
+
 	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"http://localhost:5173"},
+		AllowOrigins:     []string{envOr("FRONTEND_URL", "http://localhost:5173")},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
 		ExposeHeaders:    []string{"Content-Length"},
@@ -172,45 +199,65 @@ func main() {
 	}))
 
 	auth.RegisterAuthRoutes(r, authH)
+	commission.RegisterPublicRoutes(r, commissionH)
 
 	r.Static("/uploads", "./uploads")
 
+	// Rute untuk semua akun yang sudah login, termasuk pelukis.
 	protected := r.Group("/")
-	protected.Use(middleware.JWTAuthMiddleware())
+	protected.Use(middleware.JWTAuthMiddleware(adminRepository))
 	{
-		auth.RegisterMeRoute(protected)
-		master.RegisterMasterSizeRoutes(protected, masterSizeH)
-		master.RegisterMasterMaterialRoutes(protected, masterMaterialH)
-		master.RegisterMasterSaintsRoutes(protected, masterSaintsH)
-		master.RegisterMasterStyleRoutes(protected, masterStyleH)
+		auth.RegisterMeRoute(protected, authH)
+		commission.RegisterSharedRoutes(protected, commissionH)
+		protected.POST("/upload", uploadHandler.UploadFile)
+	}
+
+	// Rute baru masuk ke sini, kecuali memang boleh dibuka pelukis.
+	adminOnly := protected.Group("/")
+	adminOnly.Use(middleware.RequireAdmin())
+	{
+		auth.RegisterUserRoutes(adminOnly, userH)
+		master.RegisterMasterSizeRoutes(adminOnly, masterSizeH)
+		master.RegisterMasterMaterialRoutes(adminOnly, masterMaterialH)
+		master.RegisterMasterSaintsRoutes(adminOnly, masterSaintsH)
+		master.RegisterMasterStyleRoutes(adminOnly, masterStyleH)
 		master.RegisterMaterialComponentRoutes(
-			protected,
+			adminOnly,
 			materialComponentH,
 		)
 		master.RegisterMaterialComponentVariantRoutes(
-			protected,
+			adminOnly,
 			materialComponentVariantH,
 		)
 		productRouter.RegisterProductRoutes(
-			protected,
+			adminOnly,
 			productH,
 		)
 
-		transaction.RegisterClientRoutes(protected, clientH)
-		commission.RegisterCommissionRoutes(protected, commissionH)
+		transaction.RegisterClientRoutes(adminOnly, clientH)
+		commission.RegisterCommissionRoutes(adminOnly, commissionH)
 		commission.RegisterCommissionItemMaterialRoutes(
-			protected,
+			adminOnly,
 			commissionItemMaterialHandler,
 		)
-		cashout.RegisterCashOutRoutes(protected, cashOutH)
+		cashout.RegisterCashOutRoutes(adminOnly, cashOutH)
 		purchaseOrderRouter.RegisterPurchaseOrderRoutes(
-			protected,
+			adminOnly,
 			purchaseOrderH,
 		)
 
-		protected.POST("/upload", uploadHandler.UploadFile)
+		inventoryRouter.RegisterInventoryRoutes(adminOnly, inventoryH)
 
 	}
 
-	r.Run(":8080")
+	if err := r.Run(":" + envOr("APP_PORT", "8080")); err != nil {
+		log.Fatal("Server gagal berjalan: ", err)
+	}
+}
+
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }

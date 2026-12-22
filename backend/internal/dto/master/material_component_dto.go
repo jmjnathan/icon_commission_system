@@ -16,4 +16,6 @@ type MaterialComponentVariantRequest struct {
 	UnitPrice     float64 `json:"unit_price" binding:"required,min=0"`
 	Remark        string  `json:"remark"`
 	Status        string  `json:"status"`
+	ProductID     *int    `json:"product_id"`
+	StockRatio    float64 `json:"stock_ratio" binding:"gte=0"`
 }

@@ -7,6 +7,13 @@ import (
 type MasterSize struct {
 	ID   uint   `gorm:"primaryKey" json:"id"`
 	Name string `json:"name"`
-	Size string `json:"size"`
+	Size string `json:"size"` // panjang x lebar dalam cm, misalnya 15x20
+
+	BasePrice float64 `gorm:"not null;default:0" json:"base_price"` // 0 berarti belum diisi
+
+	// Harga tambahan; NULL berarti tidak tersedia untuk ukuran ini.
+	GoldLeafPrice     *float64 `json:"gold_leaf_price"`
+	RaisedBorderPrice *float64 `json:"raised_border_price"`
+
 	adminsistrator.BaseModel
 }

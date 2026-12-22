@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	productDto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/master/product"
+	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 	productUsecase "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/master/product"
 )
 
@@ -29,9 +30,7 @@ func (h *ProductHandler) GetAll(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 
@@ -57,9 +56,7 @@ func (h *ProductHandler) GetByID(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 
@@ -78,9 +75,7 @@ func (h *ProductHandler) Search(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 
@@ -106,9 +101,7 @@ func (h *ProductHandler) Create(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 
@@ -145,9 +138,7 @@ func (h *ProductHandler) Update(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 
@@ -174,9 +165,7 @@ func (h *ProductHandler) Delete(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"message": err.Error(),
-		})
+		handler.RespondError(c, err)
 		return
 	}
 

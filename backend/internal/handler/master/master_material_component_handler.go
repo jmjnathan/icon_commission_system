@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	response "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler"
 
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/master"
 	usecase "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/master"
@@ -26,9 +27,7 @@ func (h *MaterialComponentHandler) GetAll(c *gin.Context) {
 	data, err := h.usecase.GetAll()
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		response.RespondError(c, err)
 		return
 	}
 
@@ -52,9 +51,7 @@ func (h *MaterialComponentHandler) Create(c *gin.Context) {
 	data, err := h.usecase.Create(req, username)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		response.RespondError(c, err)
 		return
 	}
 
@@ -91,9 +88,7 @@ func (h *MaterialComponentHandler) Update(c *gin.Context) {
 	)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		response.RespondError(c, err)
 		return
 	}
 
@@ -113,9 +108,7 @@ func (h *MaterialComponentHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.usecase.Delete(uint(id)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		response.RespondError(c, err)
 		return
 	}
 

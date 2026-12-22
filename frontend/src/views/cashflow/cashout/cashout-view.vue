@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import {
   Plus,
   Wallet,
@@ -7,7 +7,10 @@ import {
   TrendingUp,
   Pencil,
   Trash2,
+  X as XIcon,
 } from "lucide-vue-next";
+import PhotoPicker from "../../../components/upload-file/upload-photo.vue";
+import { toDateInput } from "../../../utils/format";
 import AppLayout from "../../../components/layout/sidebar-app-layout.vue";
 import DataTablesComponent from "../../../components/tables/data-tables-component.vue";
 import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
@@ -38,17 +41,11 @@ onMounted(async () => {
 
 // ===== Ringkasan Saldo =====
 const totalIncome = computed(() =>
+  // Sama dengan Dashboard dan Laporan Keuangan: uang yang sudah diterima.
   commissions.value
-    .filter((c) => {
-      if (c.status !== "completed" && c.status !== "delivered") return false;
-      const commissionDate = c.order_date.split("T")[0];
-      const matchStart =
-        !filterStartDate.value || commissionDate >= filterStartDate.value;
-      const matchEnd =
-        !filterEndDate.value || commissionDate <= filterEndDate.value;
-      return matchStart && matchEnd;
-    })
-    .reduce((sum, c) => sum + (c.total_price || 0), 0)
+    .flatMap((c) => c.payments || [])
+    .filter((p) => isInRange(toDateInput(new Date(p.paid_at))))
+    .reduce((sum, p) => sum + p.amount, 0)
 );
 
 const totalExpense = computed(() =>
@@ -207,7 +204,13 @@ async function handleDelete(item: CashOut) {
 
 function buildMenuItems(item: CashOut) {
   return [
-    { label: "Edit", icon: Pencil, command: () => openEditModal(item) },
+    {
+      label: "Edit",
+      icon: Pencil,
+      // Nilainya mengikuti dokumen pemesanan bahan baku.
+      access: item.purchase_order_id === null,
+      command: () => openEditModal(item),
+    },
     {
       label: "Hapus",
       icon: Trash2,
@@ -220,14 +223,20 @@ function buildMenuItems(item: CashOut) {
 const filterStartDate = ref("");
 const filterEndDate = ref("");
 
-const filteredItems = computed(() => {
-  return items.value.filter((item) => {
-    const itemDate = item.date.split("T")[0]; // ambil bagian YYYY-MM-DD aja
-    const matchStart =
-      !filterStartDate.value || itemDate >= filterStartDate.value;
-    const matchEnd = !filterEndDate.value || itemDate <= filterEndDate.value;
-    return matchStart && matchEnd;
-  });
+function isInRange(date: string) {
+  return (
+    (!filterStartDate.value || date >= filterStartDate.value) &&
+    (!filterEndDate.value || date <= filterEndDate.value)
+  );
+}
+
+const filteredItems = computed(() =>
+  items.value.filter((item) => isInRange(item.date.split("T")[0]))
+);
+
+const paginatedItems = computed(() => {
+  const start = (currentPage.value - 1) * perPage.value;
+  return filteredItems.value.slice(start, start + perPage.value);
 });
 
 function resetDateFilter() {
@@ -238,12 +247,16 @@ function setThisMonth() {
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  filterStartDate.value = first.toISOString().split("T")[0];
-  filterEndDate.value = last.toISOString().split("T")[0];
+  filterStartDate.value = toDateInput(first);
+  filterEndDate.value = toDateInput(last);
 }
 
 const currentPage = ref(1);
 const perPage = ref(50);
+
+watch([filterStartDate, filterEndDate, perPage], () => {
+  currentPage.value = 1;
+});
 </script>
 
 <template>
@@ -383,7 +396,7 @@ const perPage = ref(50);
       <div class="mt-4">
         <DataTablesComponent
           :columns="columns"
-          :items="filteredItems"
+          :items="paginatedItems"
           :is-loading="isLoading"
           empty-message="Belum ada catatan pengeluaran."
           row-key="id">
@@ -459,7 +472,8 @@ const perPage = ref(50);
             <input
               v-model.number="qty"
               type="number"
-              min="1"
+              min="0"
+              step="any"
               required
               class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </div>
@@ -519,7 +533,7 @@ const perPage = ref(50);
             class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
         </div>
 
-        <PhotoPicker v-model="receiptUrls" />
+        <PhotoPicker v-model="receiptUrls" label="Bukti Struk" :max="1" />
 
         <div>
           <label class="block text-xs font-medium text-[#6B5D45] mb-1.5"

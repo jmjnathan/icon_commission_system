@@ -6,18 +6,28 @@ export interface ClientApi {
   name: string;
   nickname: string;
   phone: string;
+  alternate_phone: string;
   email: string;
   instagram_handle: string;
   address: string;
   city: string;
   province: string;
   postal_code: string;
+  country: string;
   denomination: string;
+  parish_name: string;
   patron_saint_preference: string;
   preferred_payment_method: string;
+  notes: string;
+  total_orders: number;
   created_at: string;
   created_username: string;
 }
+
+export type ClientPayload = Omit<
+  ClientApi,
+  "id" | "total_orders" | "created_at" | "created_username"
+>;
 
 const items = ref<ClientApi[]>([]);
 const isLoading = ref(false);
@@ -37,41 +47,12 @@ export function useClientApi() {
     }
   }
 
-  async function create(payload: {
-    name: string;
-    nickname: string;
-    phone: string;
-    email: string;
-    instagram_handle: string;
-    address: string;
-    city: string;
-    province: string;
-    postal_code: string;
-    denomination: string;
-    patron_saint_preference: string;
-    preferred_payment_method: string;
-  }) {
+  async function create(payload: ClientPayload) {
     await api.post("/master/create-clients", payload);
     await fetchAll();
   }
 
-  async function update(
-    id: number,
-    payload: {
-      name: string;
-      nickname: string;
-      phone: string;
-      email: string;
-      instagram_handle: string;
-      address: string;
-      city: string;
-      province: string;
-      postal_code: string;
-      denomination: string;
-      patron_saint_preference: string;
-      preferred_payment_method: string;
-    }
-  ) {
+  async function update(id: number, payload: ClientPayload) {
     await api.put(`/master/clients/edit/${id}`, payload);
     await fetchAll();
   }
