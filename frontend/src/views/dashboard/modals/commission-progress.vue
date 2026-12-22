@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ImagePlus, Loader2, X } from "lucide-vue-next";
 import {
   progressStages,
@@ -17,14 +17,28 @@ const props = defineProps<{
   status: string;
   // Diisi di halaman pelukis: hanya foto unggahannya sendiri yang bisa dihapus.
   ownOnly?: string | null;
+  // Diisi dari kartu papan kerja: hanya foto ikon dan tahap itu.
+  itemId?: number;
+  onlyStage?: string;
+  readOnly?: boolean;
 }>();
 
-const { photos, fetchProgress, add, remove } = useProgress();
+const { photos: allPhotos, fetchProgress, add, remove } = useProgress();
 const { uploadFile } = useUpload();
 const { confirm } = useConfirm();
 const toast = useToast();
 
-const stage = ref(progressStages[0].value);
+const photos = computed(() =>
+  props.itemId === undefined
+    ? allPhotos.value
+    : allPhotos.value.filter(
+        (photo) =>
+          photo.commission_item_id === props.itemId &&
+          photo.stage === props.onlyStage
+      )
+);
+
+const stage = ref(props.onlyStage ?? progressStages[0].value);
 const note = ref("");
 const isSaving = ref(false);
 
@@ -39,12 +53,15 @@ async function refresh() {
 watch(
   () => props.commissionId,
   async () => {
-    stage.value = progressStages[0].value;
+    stage.value = props.onlyStage ?? progressStages[0].value;
     note.value = "";
     await refresh();
     // Lanjutkan dari tahap terakhir yang tercatat.
     const last = photos.value[photos.value.length - 1];
-    if (last) stage.value = last.stage;
+    if (last && !props.onlyStage) {
+      const known = progressStages.some((s) => s.value === last.stage);
+      stage.value = known ? last.stage : progressStages[0].value;
+    }
   },
   { immediate: true }
 );
@@ -61,6 +78,7 @@ async function handleFiles(event: Event) {
         stage: stage.value,
         file_url: fileUrl,
         note: note.value.trim(),
+        item_id: props.itemId,
       });
     }
     note.value = "";
@@ -113,6 +131,7 @@ async function handleRemove(photo: CommissionProgress) {
         </a>
         <button
           v-if="
+            !readOnly &&
             status !== 'cancelled' &&
             (!ownOnly || photo.created_username === ownOnly)
           "
@@ -134,11 +153,14 @@ async function handleRemove(photo: CommissionProgress) {
       </figure>
     </div>
 
-    <p v-if="status === 'pending'" class="mt-1 text-xs text-[#8A7A5C]">
+    <p v-if="!readOnly && status === 'pending'" class="mt-1 text-xs text-[#8A7A5C]">
       Foto bisa diunggah setelah pesanan berstatus In Progress.
     </p>
-    <div v-if="status === 'in_progress'" class="flex flex-wrap items-center gap-2 mt-3">
+    <div
+      v-if="!readOnly && status === 'in_progress'"
+      class="flex flex-wrap items-center gap-2 mt-3">
       <select
+        v-if="!onlyStage"
         v-model="stage"
         aria-label="Tahap"
         class="px-3 py-2 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">

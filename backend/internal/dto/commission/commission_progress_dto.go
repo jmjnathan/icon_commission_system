@@ -1,7 +1,8 @@
 package commission
 
 type CommissionProgressRequest struct {
-	Stage   string `json:"stage" binding:"required,oneof=sketsa warna_dasar pewarnaan gold_leaf finishing selesai"`
+	ItemID  *uint  `json:"item_id"`
+	Stage   string `json:"stage" binding:"required"`
 	FileURL string `json:"file_url" binding:"required,http_url"`
 	Note    string `json:"note" binding:"max=500"`
 }

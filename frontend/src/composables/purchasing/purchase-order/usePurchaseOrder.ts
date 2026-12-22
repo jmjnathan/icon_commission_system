@@ -13,6 +13,8 @@ export interface PurchaseOrderItem {
   remark: string | null;
   unit: string;
   is_stocked: boolean;
+  pack_size: number;
+  stock_unit: string;
   received_quantity: number;
 }
 
@@ -64,6 +66,7 @@ export interface CreatePurchaseOrderRequest {
   order_date: string;
   remark?: string | null;
   items: CreatePurchaseOrderItemRequest[];
+  request_ids?: number[];
 }
 
 export interface UpdatePurchaseOrderRequest {

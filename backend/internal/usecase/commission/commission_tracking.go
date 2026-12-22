@@ -91,16 +91,37 @@ func (u *commissionUsecase) GetPublicTracking(token string) (*dto.PublicTracking
 		Deadline:       commission.Deadline,
 		Items:          []dto.PublicTrackingItem{},
 		Progress:       []dto.PublicTrackingProgress{},
+		Revisions:      []dto.PublicTrackingRevision{},
+		FreeRevisions:  freeRevisions,
 		Courier:        commission.Courier,
 		TrackingNumber: commission.TrackingNumber,
 		ShippedAt:      commission.ShippedAt,
 	}
 
 	for _, item := range commission.Items {
+		steps := []dto.PublicTrackingStep{}
+		for _, step := range stepsOf(item) {
+			steps = append(steps, dto.PublicTrackingStep{Step: step.Step, Status: step.Status})
+		}
 		response.Items = append(response.Items, dto.PublicTrackingItem{
+			ID:    item.ID,
 			Saint: item.Saint.Name,
 			Size:  item.Size.Size,
 			Style: item.Style.Name,
+			Steps: steps,
+			CanRevise: acceptsRevision(commission.Status, item) &&
+				!hasOpenRevision(commission.Revisions, item.ID),
+		})
+	}
+
+	for _, r := range commission.Revisions {
+		response.Revisions = append(response.Revisions, dto.PublicTrackingRevision{
+			ItemID:    r.CommissionItemID,
+			Comment:   r.Comment,
+			Paid:      r.Paid,
+			Fee:       r.Fee,
+			Done:      r.DoneAt != nil,
+			CreatedAt: r.CreatedAt,
 		})
 	}
 

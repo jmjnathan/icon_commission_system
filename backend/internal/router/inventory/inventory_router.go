@@ -10,3 +10,9 @@ func RegisterInventoryRoutes(rg *gin.RouterGroup, h *handler.InventoryHandler) {
 	rg.GET("/inventory/stock/:productId/movements", h.GetMovements)
 	rg.POST("/inventory/adjustments", h.Adjust)
 }
+
+// RegisterSharedRoutes berisi rute gudang yang boleh dipakai pelukis.
+func RegisterSharedRoutes(rg *gin.RouterGroup, h *handler.InventoryHandler) {
+	rg.GET("/painter/stock", h.GetStock)
+	rg.POST("/painter/stock/use", h.Use)
+}

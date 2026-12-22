@@ -123,6 +123,9 @@ func (u *productUsecase) Create(
 		IsStocked:   req.IsStocked == nil || *req.IsStocked,
 		MinStock:    req.MinStock,
 	}
+	if err := applyStockRole(product, req.StockRole, req.FabricWidth, req.PackSize); err != nil {
+		return nil, err
+	}
 
 	err := u.repository.Create(product)
 	if err != nil {
@@ -179,6 +182,23 @@ func (u *productUsecase) Update(
 	product.Description = req.Description
 	product.IsActive = req.IsActive
 
+	previousRole, previousUnit := product.StockRole, product.StockUnit()
+	if err := applyStockRole(product, req.StockRole, req.FabricWidth, req.PackSize); err != nil {
+		return nil, err
+	}
+
+	// Jumlah yang sudah tercatat tidak boleh berubah arti, misalnya dari pak
+	// menjadi lembar.
+	if product.StockRole != previousRole && product.StockUnit() != previousUnit {
+		used, err := u.repository.IsUsedInStock(uint(id))
+		if err != nil {
+			return nil, err
+		}
+		if used {
+			return nil, errors.New("produk ini sudah punya catatan stok dengan satuan " + previousUnit + ", buat produk baru untuk kegunaan ini")
+		}
+	}
+
 	err = u.repository.Update(product)
 	if err != nil {
 		return nil, err
@@ -214,6 +234,33 @@ func (u *productUsecase) Delete(
 	return u.repository.Delete(uint(id))
 }
 
+// applyStockRole mengisi kegunaan barang beserta satuan yang dipakai untuk
+// menghitung stoknya.
+func applyStockRole(product *entity.MasterProduct, role string, fabricWidth, packSize float64) error {
+	if role != "" && !product.IsStocked {
+		return errors.New("barang yang dipakai di papan kerja harus barang stok")
+	}
+
+	product.StockRole = role
+	product.FabricWidth = 0
+	product.PackSize = 1
+
+	if entity.IsFabric(role) {
+		if fabricWidth <= 0 {
+			return errors.New("lebar kain wajib diisi")
+		}
+		product.FabricWidth = fabricWidth
+		product.Unit = "meter"
+	}
+	if role == entity.RoleGoldLeaf {
+		if packSize <= 0 {
+			return errors.New("isi per pak wajib diisi")
+		}
+		product.PackSize = packSize
+	}
+	return nil
+}
+
 func mapProductResponse(
 	product entity.MasterProduct,
 ) productDto.ProductResponse {
@@ -226,6 +273,9 @@ func mapProductResponse(
 		IsActive:    product.IsActive,
 		IsStocked:   product.IsStocked,
 		MinStock:    product.MinStock,
+		StockRole:   product.StockRole,
+		FabricWidth: product.FabricWidth,
+		PackSize:    product.PackSize,
 		CreatedAt:   product.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   product.UpdatedAt.Format(time.RFC3339),
 	}

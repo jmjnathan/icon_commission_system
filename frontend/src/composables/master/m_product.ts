@@ -9,6 +9,9 @@ export interface MasterProduct {
   is_active: boolean;
   is_stocked: boolean;
   min_stock: number;
+  stock_role: string;
+  fabric_width: number;
+  pack_size: number;
   created_at: string;
   updated_at: string;
 }
@@ -19,6 +22,9 @@ interface CreateProductRequest {
   description: string | null;
   is_stocked: boolean;
   min_stock: number;
+  stock_role: string;
+  fabric_width: number;
+  pack_size: number;
 }
 
 interface UpdateProductRequest {
@@ -28,7 +34,18 @@ interface UpdateProductRequest {
   is_active: boolean;
   is_stocked: boolean;
   min_stock: number;
+  stock_role: string;
+  fabric_width: number;
+  pack_size: number;
 }
+
+export const stockRoleLabels: Record<string, string> = {
+  linen: "Kain Linen",
+  flannel: "Kain Flanel",
+  hook: "Pengait",
+  gold_leaf: "Gold Leaf",
+  consumable: "Bahan habis pakai (kuas, cat, pernis, lem, gesso)",
+};
 
 interface ApiResponse<T> {
   data: T;

@@ -2,7 +2,7 @@
 import { RouterLink, useRoute } from "vue-router";
 import { useAuth } from "../../composables/useAuth";
 import { useSidebar } from "../../composables/etc/useSidebar";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
   LayoutDashboard,
   Briefcase,
@@ -23,6 +23,9 @@ import {
   WalletIcon,
   UsersIcon,
   KeyRound,
+  SquareKanban,
+  Menu,
+  ClipboardList,
 } from "lucide-vue-next";
 import ChangePasswordModal from "../modal/change-password-modal.vue";
 import logo from "../../assets/logo.png";
@@ -32,23 +35,54 @@ const showPassword = ref(false);
 
 // Halaman turunan seperti form edit tetap menandai menu induknya.
 function isActive(path: string) {
-  return route.path === path || (path !== "/" && route.path.startsWith(`${path}/`));
+  return (
+    route.path === path ||
+    (path !== "/" && path !== "/pelukis" && route.path.startsWith(`${path}/`))
+  );
 }
 const { logout } = useAuth();
 
-const { isCollapsed, scrollTop, toggleSidebar, toggleGroup, isGroupOpen } =
-  useSidebar();
+const sidebar = useSidebar();
+const { scrollTop, toggleSidebar, toggleGroup } = sidebar;
+
+// Di layar kecil sidebar jadi menu geser yang selalu tampil penuh.
+const smallScreen = window.matchMedia("(max-width: 767px)");
+const isSmall = ref(smallScreen.matches);
+const isMenuOpen = ref(false);
+const isCollapsed = computed(() => sidebar.isCollapsed.value && !isSmall.value);
+
+function handleScreenChange() {
+  isSmall.value = smallScreen.matches;
+  isMenuOpen.value = false;
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (event.key === "Escape") isMenuOpen.value = false;
+}
+
+// Saat sidebar mengecil judul grup tidak tampil, jadi semua ikon dimunculkan.
+function isGroupOpen(label: string) {
+  return isCollapsed.value || !sidebar.closedGroups.value.includes(label);
+}
 
 const navRef = ref<HTMLElement | null>(null);
 
 onMounted(() => {
   if (navRef.value) navRef.value.scrollTop = scrollTop.value;
+  smallScreen.addEventListener("change", handleScreenChange);
+  window.addEventListener("keydown", handleEscape);
+});
+
+onUnmounted(() => {
+  smallScreen.removeEventListener("change", handleScreenChange);
+  window.removeEventListener("keydown", handleEscape);
 });
 
 const navItems = [{ name: "Dashboard", path: "/", icon: LayoutDashboard }];
 
 const transactionItems = [
   { name: "Pemesanan", path: "/transaction/commissions", icon: Briefcase },
+  { name: "Papan Kerja", path: "/transaction/board", icon: SquareKanban },
   {
     name: "Riwayat",
     path: "/transaction/history-transaction",
@@ -105,7 +139,25 @@ const masterItems = [
   { name: "Objek Lukisan", path: "/master/saints", icon: PersonStanding },
 ];
 
-const navGroups = [
+const painterGroups = [
+  {
+    label: "Pekerjaan",
+    items: [{ name: "Papan Kerja", path: "/pelukis", icon: SquareKanban }],
+  },
+  {
+    label: "Gudang",
+    items: [
+      { name: "Stok Barang", path: "/pelukis/gudang", icon: WarehouseIcon },
+      {
+        name: "Permintaan Barang",
+        path: "/pelukis/permintaan",
+        icon: ClipboardList,
+      },
+    ],
+  },
+];
+
+const adminGroups = [
   { label: "Navigasi", items: navItems },
   { label: "Transaksi", items: transactionItems },
   { label: "Arus Kas", items: cashflowItem },
@@ -117,14 +169,40 @@ const navGroups = [
     items: [{ name: "Pengguna", path: "/setting/users", icon: UsersIcon }],
   },
 ];
+
+const username = localStorage.getItem("username") ?? "";
+const isPainter = localStorage.getItem("role") === "painter";
+const navGroups = isPainter ? painterGroups : adminGroups;
 </script>
 
 <template>
   <div class="min-h-screen flex bg-[#F5EFE3]">
+    <header
+      class="fixed top-0 inset-x-0 z-40 h-14 px-3 flex items-center gap-3 bg-[#0F1C2E] text-[#D9CBB0] md:hidden print:hidden">
+      <button
+        type="button"
+        @click="isMenuOpen = true"
+        aria-label="Buka menu"
+        :aria-expanded="isMenuOpen"
+        class="p-2.5 rounded-lg hover:bg-white/10">
+        <Menu :size="20" />
+      </button>
+      <img :src="logo" alt="" class="w-8 h-8 object-contain" />
+      <span class="font-bold text-[#C9A24B]">DOMINIC'S ART</span>
+    </header>
+    <div
+      v-if="isMenuOpen"
+      @click="isMenuOpen = false"
+      class="fixed inset-0 z-40 bg-black/50 md:hidden"></div>
+
     <!-- Sidebar -->
     <aside
-      class="sidebar fixed top-0 left-0 h-screen bg-[#0F1C2E] text-[#D9CBB0] flex flex-col overflow-hidden print:hidden z-50 transition-[width] duration-300 ease-in-out"
-      :class="isCollapsed ? 'w-16' : 'w-64'">
+      :inert="isSmall && !isMenuOpen"
+      class="sidebar fixed top-0 left-0 h-screen bg-[#0F1C2E] text-[#D9CBB0] flex flex-col overflow-hidden print:hidden z-50 transition-[width,transform] duration-300 ease-in-out"
+      :class="[
+        isCollapsed ? 'w-16' : 'w-64',
+        { 'max-md:-translate-x-full': !isMenuOpen },
+      ]">
       <div
         class="relative shrink-0 pt-5 border-b border-white/10 flex items-start gap-3 transition-all duration-300 ease-in-out"
         :class="isCollapsed ? 'h-29 pl-3' : 'h-20 pl-4'">
@@ -145,6 +223,7 @@ const navGroups = [
         </div>
 
         <button
+          v-if="!isSmall"
           type="button"
           @click="toggleSidebar"
           :title="isCollapsed ? 'Buka sidebar' : 'Tutup sidebar'"
@@ -189,6 +268,7 @@ const navGroups = [
                 v-for="item in group.items"
                 :key="item.path"
                 :to="item.path"
+                @click="isMenuOpen = false"
                 :title="isCollapsed ? item.name : undefined"
                 :aria-label="item.name"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm whitespace-nowrap overflow-hidden transition-colors"
@@ -210,6 +290,21 @@ const navGroups = [
       </nav>
 
       <div class="shrink-0 px-3 py-4 border-t border-white/10">
+        <div
+          v-if="isPainter"
+          :title="isCollapsed ? username : undefined"
+          class="flex items-center gap-3 px-1 pb-3 whitespace-nowrap overflow-hidden">
+          <span
+            class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full bg-[#C9A24B] text-sm font-semibold text-white">
+            {{ username.charAt(0).toUpperCase() }}
+          </span>
+          <span
+            class="min-w-0 transition-opacity duration-200"
+            :class="{ 'opacity-0': isCollapsed }">
+            <span class="block truncate text-sm font-medium">{{ username }}</span>
+            <span class="block text-xs text-[#A6926A]">Pelukis</span>
+          </span>
+        </div>
         <button
           type="button"
           @click="showPassword = true"
@@ -241,8 +336,9 @@ const navGroups = [
     <!-- Main content -->
     <div
       class="flex-1 flex flex-col min-w-0 print:ml-0 transition-[margin] duration-300 ease-in-out"
-      :class="isCollapsed ? 'ml-16' : 'ml-64'">
-      <main class="flex-1 overflow-y-auto p-8">
+      :class="isCollapsed ? 'md:ml-16' : 'md:ml-64'">
+      <main
+        class="flex-1 overflow-y-auto p-4 pt-18 md:p-8 print:p-0">
         <slot />
       </main>
     </div>

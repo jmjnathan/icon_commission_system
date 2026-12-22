@@ -14,6 +14,7 @@ import {
   type Product,
 } from "../../../composables/purchasing/purchase-order/usePurchaseOrder.ts";
 
+import { usePurchaseRequest } from "../../../composables/purchasing/usePurchaseRequest";
 import PurchasePaymentModal from "./purchase-payment-modal.vue";
 import { purchaseOrderStatus } from "./status";
 import { apiError, formatQuantity, toDateInput } from "../../../utils/format";
@@ -123,12 +124,75 @@ const total = computed(() => {
 onMounted(async () => {
   if (!id.value) {
     orderDate.value = toDateInput();
+    await loadRequests();
 
     return;
   }
 
   await loadDocument();
 });
+
+/* =========================
+   PERMINTAAN PELUKIS
+========================= */
+
+const { requests, fetchAll: fetchRequests } = usePurchaseRequest();
+const requestIds = ref<number[]>([]);
+const unpricedNames = computed(() =>
+  requestIds.value.length > 0
+    ? items.value.filter((i) => i.unit_price === 0).map((i) => i.product_name)
+    : []
+);
+
+// Mengisi barang dari permintaan yang dicentang. Barang yang sama digabung, dan
+// harganya memakai harga beli terakhir.
+async function loadRequests() {
+  const ids = String(route.query.permintaan ?? "")
+    .split(",")
+    .map(Number)
+    .filter(Boolean);
+  if (ids.length === 0) return;
+
+  try {
+    await fetchRequests();
+  } catch (err) {
+    toast.error(apiError(err, "Gagal memuat permintaan pelukis."));
+    return;
+  }
+
+  const chosen = requests.value.filter(
+    (r) => ids.includes(r.id) && r.status === "pending" && r.product_id
+  );
+  requestIds.value = chosen.map((r) => r.id);
+
+  for (const request of [...chosen].reverse()) {
+    const same = items.value.find((i) => i.product_id === request.product_id);
+    if (same) {
+      same.quantity += request.quantity;
+      same.subtotal = same.quantity * same.unit_price;
+      same.remark =
+        [same.remark, request.note].filter(Boolean).join("; ") || null;
+      continue;
+    }
+    const price = request.last_price ?? 0;
+    items.value.push({
+      id: -request.id,
+      purchase_order_id: 0,
+      product_id: request.product_id!,
+      product_name: request.item_name,
+      brand: null,
+      quantity: request.quantity,
+      unit_price: price,
+      subtotal: request.quantity * price,
+      remark: request.note || null,
+      unit: request.unit,
+      is_stocked: true,
+      pack_size: request.pack_size,
+      stock_unit: request.stock_unit,
+      received_quantity: 0,
+    });
+  }
+}
 
 async function loadDocument() {
   if (!id.value) return;
@@ -315,6 +379,8 @@ function handleSaveItem() {
       remark: itemRemark.value.trim() || null,
       unit: "",
       is_stocked: true,
+      pack_size: 1,
+      stock_unit: "",
       received_quantity: 0,
     });
   }
@@ -412,7 +478,11 @@ async function handleCreate() {
   isSubmitting.value = true;
 
   try {
-    const result = await create(buildPayload());
+    const result = await create({
+      ...buildPayload(),
+      request_ids: requestIds.value,
+    });
+    requestIds.value = [];
 
     toast.success("Pemesanan Bahan Baku berhasil dibuat.");
 
@@ -794,6 +864,13 @@ function formatCurrency(value: number) {
               Tambah Item
             </button>
           </div>
+
+          <p
+            v-if="unpricedNames.length > 0"
+            class="mb-4 px-4 py-3 rounded-lg bg-[#C9A24B]/15 text-sm text-[#6B5D45]">
+            Harga belum diisi: {{ unpricedNames.join(", ") }}. Klik Aksi > Edit
+            untuk mengisinya.
+          </p>
 
           <!-- TABLE -->
           <div class="overflow-x-auto border border-[#E5D9BF] rounded-lg">

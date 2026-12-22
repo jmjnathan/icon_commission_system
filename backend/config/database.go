@@ -53,9 +53,13 @@ func ConnectDatabase() {
 		&commissionEntity.CommissionPhoto{},
 		&commissionEntity.CommissionProgress{},
 		&commissionEntity.CommissionPayment{},
+		&commissionEntity.CommissionItemStep{},
+		&commissionEntity.CommissionItemUsage{},
+		&commissionEntity.CommissionRevision{},
 		&cashoutEntity.CashOut{},
 		&purchaseOrderEntity.PurchaseOrder{},
 		&purchaseOrderEntity.PurchaseOrderItem{},
+		&purchaseOrderEntity.PurchaseRequest{},
 		&purchaseOrderEntity.GoodsReceipt{},
 		&purchaseOrderEntity.GoodsReceiptItem{},
 		&inventoryEntity.StockMovement{},
@@ -79,6 +83,8 @@ func ConnectDatabase() {
 
 	migration.SeedAdmin(db)
 	migration.SeedSizePrices(db)
+	migration.SeedBackMotifPrices(db)
+	migration.SeedStockRoles(db)
 
 	DB = db
 }

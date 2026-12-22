@@ -13,6 +13,7 @@ type InventoryUsecase interface {
 	GetStock() ([]dto.StockResponse, error)
 	GetMovements(productID int) ([]entity.StockMovement, error)
 	Adjust(req dto.AdjustmentRequest, username string) error
+	Use(req dto.ConsumptionRequest, username string) error
 }
 
 type inventoryUsecase struct {
@@ -25,6 +26,10 @@ func NewInventoryUsecase(repo repository.InventoryRepository) InventoryUsecase {
 
 func (u *inventoryUsecase) GetStock() ([]dto.StockResponse, error) {
 	return u.repo.FindStock()
+}
+
+func (u *inventoryUsecase) Use(req dto.ConsumptionRequest, username string) error {
+	return u.repo.Use(req.ProductID, req.Quantity, strings.TrimSpace(req.Note), username)
 }
 
 func (u *inventoryUsecase) GetMovements(productID int) ([]entity.StockMovement, error) {

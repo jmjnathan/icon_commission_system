@@ -1,6 +1,8 @@
 package commission
 
 type CommissionItemRequest struct {
+	// ID item lama saat mengedit, supaya papan kerjanya tidak terulang dari awal.
+	ID         uint    `json:"id"`
 	SaintID    uint    `json:"saint_id" binding:"required"`
 	SizeID     *uint   `json:"size_id"` // kosong berarti ukuran custom
 	MaterialID uint    `json:"material_id" binding:"required"`
@@ -12,6 +14,13 @@ type CommissionItemRequest struct {
 	CustomWidth  float64 `json:"custom_width"`
 	GoldLeaf     bool    `json:"gold_leaf"`
 	RaisedBorder bool    `json:"raised_border"`
+	Hook         bool    `json:"hook"`
+	BackCover    string  `json:"back_cover" binding:"omitempty,oneof=flannel plain motif"`
+
+	// Rincian harga tambahan yang sudah termasuk di Price.
+	GoldLeafPrice     *float64 `json:"gold_leaf_price" binding:"omitempty,gte=0"`
+	RaisedBorderPrice *float64 `json:"raised_border_price" binding:"omitempty,gte=0"`
+	BackMotifPrice    *float64 `json:"back_motif_price" binding:"omitempty,gte=0"`
 
 	Materials []CommissionItemMaterialRequest `json:"materials" binding:"dive"`
 }

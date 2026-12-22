@@ -30,5 +30,7 @@ type PurchaseOrderItemResponse struct {
 	Unit             string  `json:"unit"`
 	IsStocked        bool    `json:"is_stocked"`
 	ReceivedQuantity float64 `json:"received_quantity"`
+	PackSize  float64 `json:"pack_size"`
+	StockUnit string  `json:"stock_unit"`
 	Remark           *string `json:"remark"`
 }

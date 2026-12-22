@@ -3,6 +3,7 @@ import SidebarAppLayout from "../../../components/layout/sidebar-app-layout.vue"
 import { ref, computed, onMounted } from "vue";
 import {
   useMasterProduct,
+  stockRoleLabels,
   type MasterProduct,
 } from "../../../composables/master/m_product.ts";
 import { useToast } from "../../../composables/etc/useToast.ts";
@@ -40,6 +41,19 @@ const description = ref("");
 const is_active = ref(true);
 const is_stocked = ref(true);
 const min_stock = ref<number | "">(0);
+const stock_role = ref("");
+const fabric_width = ref<number | "">(100);
+const pack_size = ref<number | "">(100);
+
+const isFabric = computed(() => ["linen", "flannel"].includes(stock_role.value));
+
+function stockSettings() {
+  return {
+    stock_role: is_stocked.value ? stock_role.value : "",
+    fabric_width: Number(fabric_width.value),
+    pack_size: Number(pack_size.value),
+  };
+}
 
 const isSubmitting = ref(false);
 const formError = ref("");
@@ -150,6 +164,9 @@ function resetForm() {
   is_active.value = true;
   is_stocked.value = true;
   min_stock.value = 0;
+  stock_role.value = "";
+  fabric_width.value = 100;
+  pack_size.value = 100;
 
   formError.value = "";
 }
@@ -168,6 +185,9 @@ function openEditModal(item: MasterProduct) {
   is_active.value = item.is_active;
   is_stocked.value = item.is_stocked;
   min_stock.value = item.min_stock;
+  stock_role.value = item.stock_role;
+  fabric_width.value = item.fabric_width || 100;
+  pack_size.value = item.stock_role === "gold_leaf" ? item.pack_size : 100;
 
   formError.value = "";
   showModal.value = true;
@@ -205,6 +225,7 @@ async function handleAdd() {
         is_active: is_active.value,
         is_stocked: is_stocked.value,
         min_stock: is_stocked.value ? Number(min_stock.value) : 0,
+        ...stockSettings(),
       });
 
       toast.success("Product berhasil diperbarui");
@@ -215,6 +236,7 @@ async function handleAdd() {
         description: description.value.trim(),
         is_stocked: is_stocked.value,
         min_stock: is_stocked.value ? Number(min_stock.value) : 0,
+        ...stockSettings(),
       });
 
       toast.success("Product berhasil ditambahkan");
@@ -471,6 +493,57 @@ function buildMenuItems(item: MasterProduct) {
               step="any"
               class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </label>
+        </div>
+
+        <!-- KEGUNAAN DI PAPAN KERJA -->
+        <div
+          v-if="is_stocked"
+          class="grid grid-cols-2 gap-4 text-xs font-medium text-[#6B5D45]">
+          <label>
+            Kegunaan di Papan Kerja
+            <select
+              v-model="stock_role"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
+              <option value="">Tidak dipakai</option>
+              <option
+                v-for="(label, value) in stockRoleLabels"
+                :key="value"
+                :value="value">
+                {{ label }}
+              </option>
+            </select>
+          </label>
+          <label v-if="isFabric">
+            Lebar Kain (cm)
+            <input
+              v-model.number="fabric_width"
+              type="number"
+              min="1"
+              step="any"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
+          <label v-else-if="stock_role === 'gold_leaf'">
+            Isi per Pak (lembar)
+            <input
+              v-model.number="pack_size"
+              type="number"
+              min="1"
+              step="any"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
+          <p v-if="isFabric" class="col-span-2 font-normal text-[#8A7A5C]">
+            Dibeli dan distok per meter, jadi unitnya otomatis "meter".
+          </p>
+          <p
+            v-else-if="stock_role === 'gold_leaf'"
+            class="col-span-2 font-normal text-[#8A7A5C]">
+            Dibeli per pak, distok per lembar.
+          </p>
+          <p
+            v-else-if="stock_role === 'consumable'"
+            class="col-span-2 font-normal text-[#8A7A5C]">
+            Stoknya dikurangi manual oleh pelukis.
+          </p>
         </div>
 
         <!-- STATUS -->

@@ -7,6 +7,8 @@ import {
   onBeforeUnmount,
   nextTick,
 } from "vue";
+import { useRouter } from "vue-router";
+import { usePurchaseRequest } from "../../composables/purchasing/usePurchaseRequest";
 import AppLayout from "../../components/layout/sidebar-app-layout.vue";
 import { useCommission } from "../../composables/commission/useCommission.ts";
 import NotificationComponent, {
@@ -51,6 +53,8 @@ const {
   isLoading: isLoadingCashOut,
   fetchAll: fetchCashOut,
 } = useCashOut();
+const { requests, fetchAll: fetchRequests } = usePurchaseRequest();
+const router = useRouter();
 const username = localStorage.getItem("username") || "Admin";
 
 onMounted(async () => {
@@ -58,6 +62,8 @@ onMounted(async () => {
   await new Promise((resolve) => setTimeout(resolve, 500));
   await fetchAll();
   fetchCashOut();
+  // Pengingat ini tambahan; dashboard tetap jalan kalau gagal dimuat.
+  fetchRequests().catch(() => {});
   nextTick(() => renderChart());
 });
 
@@ -183,9 +189,13 @@ async function handleAdvanceStatus(item: any) {
 
   const confirmed = await confirm({
     title: "Ubah Status Komisi",
-    message: `Ubah status komisi #${item.id} (${item.client?.name}) dari "${
-      statusLabel[item.status]
-    }" menjadi "${statusLabel[next]}"?`,
+    message:
+      `Ubah status komisi #${item.id} (${item.client?.name}) dari "${
+        statusLabel[item.status]
+      }" menjadi "${statusLabel[next]}"?` +
+      (next === "completed"
+        ? " Status ini biasanya berubah sendiri dari Papan Kerja; kartu yang belum digeser tidak mengurangi stok kain dan pengait."
+        : ""),
     confirmLabel: "Ya, Ubah",
   });
 
@@ -303,7 +313,33 @@ const reminders = computed<Reminder[]>(() => {
       message: `belum lunas, sisa ${formatRupiah(remainingAmount(c))}`,
     }));
 
-  return [...deadlines, ...payments];
+  const revisions = commissions.value
+    .filter(
+      (c) =>
+        c.status !== "cancelled" &&
+        c.revisions?.some((r) => r.paid && r.fee === null)
+    )
+    .map((c) => ({
+      key: `revision-${c.id}`,
+      commissionId: c.id,
+      type: "revision" as const,
+      title: label(c),
+      message: "ada revisi berbayar yang belum diisi biayanya",
+    }));
+
+  const pendingRequests = requests.value.filter((r) => r.status === "pending");
+  const purchases = pendingRequests.length
+    ? [
+        {
+          key: `request-${pendingRequests[0].id}`,
+          type: "request" as const,
+          title: "Permintaan barang dari pelukis",
+          message: `${pendingRequests.length} menunggu diproses`,
+        },
+      ]
+    : [];
+
+  return [...revisions, ...purchases, ...deadlines, ...payments];
 });
 // Header tabel
 interface Column {
@@ -323,8 +359,14 @@ const columns: Column[] = [
 const showDetailModal = ref(false);
 const selectedCommission = ref<any>(null);
 
-function openReminder(id: number) {
-  const commission = commissions.value.find((c) => c.id === id);
+function openReminder(reminder: Reminder) {
+  if (reminder.type === "request") {
+    router.push("/purchasing/purchase-order?tab=permintaan");
+    return;
+  }
+  const commission = commissions.value.find(
+    (c) => c.id === reminder.commissionId
+  );
   if (commission) openDetailModal(commission);
 }
 

@@ -11,7 +11,7 @@ export interface StockItem {
 
 export interface StockMovement {
   id: number;
-  type: "receive" | "usage" | "return" | "adjustment";
+  type: "receive" | "usage" | "return" | "adjustment" | "consumption";
   quantity: number;
   commission_id: number | null;
   note: string;

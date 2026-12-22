@@ -9,13 +9,19 @@ export interface MasterSize {
   base_price: number;
   gold_leaf_price: number | null;
   raised_border_price: number | null;
+  back_motif_price: number | null;
   created_at: string;
   created_username: string;
 }
 
 export type MasterSizePayload = Pick<
   MasterSize,
-  "name" | "size" | "base_price" | "gold_leaf_price" | "raised_border_price"
+  | "name"
+  | "size"
+  | "base_price"
+  | "gold_leaf_price"
+  | "raised_border_price"
+  | "back_motif_price"
 >;
 
 const items = ref<MasterSize[]>([]);

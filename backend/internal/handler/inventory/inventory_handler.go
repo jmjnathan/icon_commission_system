@@ -51,3 +51,17 @@ func (h *InventoryHandler) Adjust(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Stok berhasil disesuaikan"})
 }
+
+func (h *InventoryHandler) Use(c *gin.Context) {
+	var req dto.ConsumptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		handler.RespondError(c, err)
+		return
+	}
+
+	if err := h.usecase.Use(req, c.GetString("username")); err != nil {
+		handler.RespondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Stok berhasil dikurangi"})
+}

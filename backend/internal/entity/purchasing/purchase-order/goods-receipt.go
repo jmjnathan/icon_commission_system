@@ -21,4 +21,7 @@ type GoodsReceiptItem struct {
 	ProductID           int     `gorm:"not null" json:"product_id"`
 	ProductName         string  `json:"product_name"`
 	Quantity            float64 `gorm:"not null" json:"quantity"`
+
+	// Isi per satuan beli saat diterima, untuk menghitung tambahan stoknya.
+	PackSize float64 `gorm:"-" json:"-"`
 }

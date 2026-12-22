@@ -40,6 +40,7 @@ func (u *masterSizeUsecase) Create(req dto.MasterSizeRequest, username string) (
 		BasePrice:         req.BasePrice,
 		GoldLeafPrice:     req.GoldLeafPrice,
 		RaisedBorderPrice: req.RaisedBorderPrice,
+		BackMotifPrice:    req.BackMotifPrice,
 
 		BaseModel: adminsistrator.BaseModel{
 			Status:          "active",
@@ -66,6 +67,7 @@ func (u *masterSizeUsecase) Update(id uint, req dto.MasterSizeRequest, username 
 	size.BasePrice = req.BasePrice
 	size.GoldLeafPrice = req.GoldLeafPrice
 	size.RaisedBorderPrice = req.RaisedBorderPrice
+	size.BackMotifPrice = req.BackMotifPrice
 	size.UpdatedUsername = username
 	size.UpdatedAt = time.Now()
 

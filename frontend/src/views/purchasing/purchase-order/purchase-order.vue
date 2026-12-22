@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Plus, Eye, Trash2 } from "lucide-vue-next";
 
 import SidebarAppLayout from "../../../components/layout/sidebar-app-layout.vue";
@@ -10,6 +10,9 @@ import OverlayMenu from "../../../components/button/overlay-menu.vue";
 import InputTextComponent from "../../../components/input-text/input-text-component.vue";
 
 import { usePurchaseOrder } from "../../../composables/purchasing/purchase-order/usePurchaseOrder.ts";
+import { usePurchaseRequest } from "../../../composables/purchasing/usePurchaseRequest";
+import { apiError } from "../../../utils/format";
+import PurchaseRequests from "./purchase-requests.vue";
 import { purchaseOrderStatus } from "./status";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
@@ -20,9 +23,14 @@ interface Column {
   align?: "left" | "center" | "right";
 }
 
+const route = useRoute();
 const router = useRouter();
 
 const { items, isLoading, fetchAll, remove } = usePurchaseOrder();
+const { requests, fetchAll: fetchRequests, link, reject } = usePurchaseRequest();
+const pendingCount = computed(
+  () => requests.value.filter((r) => r.status === "pending").length
+);
 
 const toast = useToast();
 const { confirm } = useConfirm();
@@ -36,7 +44,11 @@ const tabs = [
     statuses: ["received", "closed", "cancelled"],
   },
 ];
-const activeTab = ref(tabs[0]);
+const requestTab = { key: "requests", label: "Permintaan Pelukis", statuses: [] };
+const activeTab = ref<{ key: string; label: string; statuses: string[] }>(
+  route.query.tab === "permintaan" ? requestTab : tabs[0]
+);
+const isRequestTab = computed(() => activeTab.value.key === requestTab.key);
 
 const documentNoFilter = ref("");
 const dateFrom = ref("");
@@ -49,8 +61,16 @@ const perPage = ref(50);
    FETCH
 ========================= */
 
+async function loadRequests() {
+  try {
+    await fetchRequests();
+  } catch (err) {
+    toast.error(apiError(err, "Gagal memuat permintaan pelukis"));
+  }
+}
+
 onMounted(async () => {
-  await fetchAll();
+  await Promise.all([fetchAll(), loadRequests()]);
 });
 
 /* =========================
@@ -247,7 +267,7 @@ function buildMenuItems(item: any) {
 
       <div class="flex items-center gap-1 border-b border-[#E5D9BF] mb-6">
         <button
-          v-for="tab in tabs"
+          v-for="tab in [...tabs, requestTab]"
           :key="tab.key"
           type="button"
           @click="activeTab = tab"
@@ -258,9 +278,22 @@ function buildMenuItems(item: any) {
               : 'text-[#8A7A60] border-transparent hover:text-[#3A2E1F]'
           ">
           {{ tab.label }}
+          <span
+            v-if="tab.key === requestTab.key && pendingCount > 0"
+            class="ml-1 px-2 py-0.5 rounded-full bg-[#7A1F2B] text-xs text-white">
+            {{ pendingCount }}
+          </span>
         </button>
       </div>
 
+      <PurchaseRequests
+        v-if="isRequestTab"
+        :requests="requests"
+        :link="link"
+        :reject="reject"
+        @changed="loadRequests" />
+
+      <template v-else>
       <!-- FILTER -->
 
       <div class="grid grid-cols-12 gap-6 mb-6">
@@ -368,6 +401,7 @@ function buildMenuItems(item: any) {
         v-model:current-page="currentPage"
         v-model:per-page="perPage"
         :total-items="filteredItems.length" />
+      </template>
     </div>
   </SidebarAppLayout>
 </template>

@@ -1,7 +1,10 @@
 package commission
 
 import (
+	"slices"
+
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
+	productEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master/product"
 	inventoryRepo "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/inventory"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -11,7 +14,7 @@ type CommissionRepository interface {
 	FindAll() ([]entity.Commission, error)
 	FindByID(id uint) (*entity.Commission, error)
 	FindByShareToken(token string) (*entity.Commission, error)
-	FindByStatus(status string) ([]entity.Commission, error)
+	FindByStatus(statuses ...string) ([]entity.Commission, error)
 	FindItem(id uint) (*entity.CommissionItem, error)
 	FindProgress(commissionID uint) ([]entity.CommissionProgress, error)
 	Create(commission *entity.Commission) error
@@ -36,6 +39,22 @@ type CommissionTx interface {
 	CreateProgress(progress *entity.CommissionProgress) error
 	DeleteProgress(commissionID, progressID uint) error
 	DeleteOwnProgress(commissionID, progressID uint, username string) error
+
+	FindItems(commissionID uint) ([]entity.CommissionItem, error)
+	SaveStep(itemID uint, step, status, username string) error
+	ReopenShipping(commissionID uint, step string) error
+
+	FindProduct(id int) (*productEntity.MasterProduct, error)
+	FindProductsByRole(role string) ([]inventoryRepo.ProductStock, error)
+	CreateUsage(usage *entity.CommissionItemUsage) error
+	SaveUsage(usage *entity.CommissionItemUsage) error
+	DeleteUsage(id uint) error
+	DeleteUsages(itemID uint, step string) error
+
+	FindRevisions(commissionID uint) ([]entity.CommissionRevision, error)
+	FindRevision(commissionID, revisionID uint) (*entity.CommissionRevision, error)
+	SaveRevision(revision *entity.CommissionRevision) error
+	DeleteRevision(id uint) error
 }
 
 type commissionTx struct {
@@ -61,9 +80,14 @@ func (r *commissionRepository) preloadAll(db *gorm.DB) *gorm.DB {
 		Preload("Items.Materials").
 		Preload("Items.Materials.MaterialComponentVariant").
 		Preload("Items.Materials.MaterialComponentVariant.MaterialComponent").
+		Preload("Items.Steps").
+		Preload("Items.Usages", orderByID).
 		Preload("Photos").
-		Preload("Payments")
+		Preload("Payments").
+		Preload("Revisions", orderByID)
 }
+
+func orderByID(db *gorm.DB) *gorm.DB { return db.Order("id ASC") }
 
 func (r *commissionRepository) FindAll() ([]entity.Commission, error) {
 	var commissions []entity.Commission
@@ -120,30 +144,85 @@ func (t *commissionTx) SaveHeader(commission *entity.Commission) error {
 	return t.db.Omit(clause.Associations).Save(commission).Error
 }
 
-func (t *commissionTx) deleteItems(commissionID uint) error {
-	itemIDs := t.db.Model(&entity.CommissionItem{}).
+// deleteItems menghapus semua item pesanan selain yang ada di keep, beserta
+// papan kerjanya.
+func (t *commissionTx) deleteItems(commissionID uint, keep []uint) error {
+	items := t.db.Model(&entity.CommissionItem{}).
 		Select("id").
 		Where("commission_id = ?", commissionID)
+	if len(keep) > 0 {
+		items = items.Where("id NOT IN ?", keep)
+	}
 
-	if err := t.db.Where("commission_item_id IN (?)", itemIDs).
-		Delete(&entity.CommissionItemMaterial{}).Error; err != nil {
+	var itemIDs []uint
+	if err := items.Find(&itemIDs).Error; err != nil || len(itemIDs) == 0 {
 		return err
 	}
 
-	return t.db.Where("commission_id = ?", commissionID).
-		Delete(&entity.CommissionItem{}).Error
+	for _, model := range []any{
+		&entity.CommissionItemMaterial{},
+		&entity.CommissionItemStep{},
+		&entity.CommissionItemUsage{},
+	} {
+		if err := t.db.Where("commission_item_id IN ?", itemIDs).Delete(model).Error; err != nil {
+			return err
+		}
+	}
+
+	if err := t.db.Model(&entity.CommissionProgress{}).
+		Where("commission_item_id IN ?", itemIDs).
+		Update("commission_item_id", nil).Error; err != nil {
+		return err
+	}
+
+	return t.db.Delete(&entity.CommissionItem{}, itemIDs).Error
 }
 
 func (t *commissionTx) ReplaceItems(commissionID uint, items []entity.CommissionItem) error {
-	if err := t.deleteItems(commissionID); err != nil {
+	var existing []uint
+	if err := t.db.Model(&entity.CommissionItem{}).
+		Where("commission_id = ?", commissionID).
+		Pluck("id", &existing).Error; err != nil {
 		return err
 	}
 
+	// ID yang tidak dikenal atau dikirim dua kali dianggap item baru.
+	var keep []uint
 	for i := range items {
 		items[i].CommissionID = commissionID
+		if !slices.Contains(existing, items[i].ID) || slices.Contains(keep, items[i].ID) {
+			items[i].ID = 0
+			continue
+		}
+		keep = append(keep, items[i].ID)
 	}
 
-	return t.db.Create(&items).Error
+	if err := t.deleteItems(commissionID, keep); err != nil {
+		return err
+	}
+	if len(keep) > 0 {
+		if err := t.db.Where("commission_item_id IN ?", keep).
+			Delete(&entity.CommissionItemMaterial{}).Error; err != nil {
+			return err
+		}
+	}
+
+	for i := range items {
+		materials := items[i].Materials
+		if err := t.db.Omit(clause.Associations).Save(&items[i]).Error; err != nil {
+			return err
+		}
+		if len(materials) == 0 {
+			continue
+		}
+		for m := range materials {
+			materials[m].CommissionItemID = items[i].ID
+		}
+		if err := t.db.Omit(clause.Associations).Create(&materials).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *commissionTx) CreatePayment(payment *entity.CommissionPayment) error {
@@ -151,7 +230,12 @@ func (t *commissionTx) CreatePayment(payment *entity.CommissionPayment) error {
 }
 
 func (t *commissionTx) Delete(commissionID uint) error {
-	if err := t.deleteItems(commissionID); err != nil {
+	if err := t.deleteItems(commissionID, nil); err != nil {
+		return err
+	}
+
+	if err := t.db.Where("commission_id = ?", commissionID).
+		Delete(&entity.CommissionRevision{}).Error; err != nil {
 		return err
 	}
 
@@ -249,6 +333,8 @@ func (r *commissionRepository) FindByShareToken(token string) (*entity.Commissio
 		Preload("Items.Saint").
 		Preload("Items.Size").
 		Preload("Items.Style").
+		Preload("Items.Steps").
+		Preload("Revisions", orderByID).
 		Where("share_token = ?", token).
 		First(&commission).Error
 	if err != nil {
@@ -262,10 +348,10 @@ func (t *commissionTx) DeletePayment(id uint) error {
 	return t.db.Delete(&entity.CommissionPayment{}, id).Error
 }
 
-func (r *commissionRepository) FindByStatus(status string) ([]entity.Commission, error) {
+func (r *commissionRepository) FindByStatus(statuses ...string) ([]entity.Commission, error) {
 	var commissions []entity.Commission
 	err := r.preloadAll(r.db).
-		Where("status = ?", status).
+		Where("status IN ?", statuses).
 		Order("deadline ASC, id ASC").
 		Find(&commissions).Error
 	return commissions, err
