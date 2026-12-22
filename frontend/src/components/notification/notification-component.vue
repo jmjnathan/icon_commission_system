@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { AlertTriangle, Wallet, X } from "lucide-vue-next";
+import { AlertTriangle, ShoppingCart, Wallet, X } from "lucide-vue-next";
 
 export interface Reminder {
   key: string;
-  commissionId: number;
-  type: "deadline" | "payment";
+  commissionId?: number; // kosong untuk permintaan barang
+  type: "deadline" | "payment" | "revision" | "request";
   title: string;
   message: string;
 }
 
 const props = defineProps<{ items: Reminder[] }>();
-const emit = defineEmits<{ open: [commissionId: number] }>();
+const emit = defineEmits<{ open: [item: Reminder] }>();
 
 const VISIBLE_LIMIT = 5;
 const dismissedKeys = ref<Set<string>>(new Set());
@@ -58,12 +58,16 @@ function dismissAll() {
         :class="item.type === 'deadline' ? 'bg-[#D9534F]/5' : 'bg-[#C9A24B]/10'">
         <button
           type="button"
-          @click="emit('open', item.commissionId)"
+          @click="emit('open', item)"
           class="flex items-start gap-2 flex-1 text-left hover:underline">
           <AlertTriangle
             v-if="item.type === 'deadline'"
             :size="14"
             class="mt-0.5 shrink-0 text-[#B23A32]" />
+          <ShoppingCart
+            v-else-if="item.type === 'request'"
+            :size="14"
+            class="mt-0.5 shrink-0 text-[#8A6D1F]" />
           <Wallet v-else :size="14" class="mt-0.5 shrink-0 text-[#8A6D1F]" />
           <span>
             {{ item.title }} — <strong>{{ item.message }}</strong>

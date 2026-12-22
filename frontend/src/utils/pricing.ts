@@ -1,4 +1,4 @@
-// Harga ikon: harga dasar ukuran + gold leaf + raised border.
+// Harga ikon: harga dasar ukuran + gold leaf + raised border + motif belakang.
 // Semua angkanya dari Master Data > Ukuran.
 
 export interface PricedSize {
@@ -8,6 +8,7 @@ export interface PricedSize {
   base_price: number;
   gold_leaf_price: number | null;
   raised_border_price: number | null;
+  back_motif_price: number | null;
 }
 
 export interface Quote {
@@ -15,6 +16,7 @@ export interface Quote {
   // null berarti tidak tersedia untuk ukuran ini.
   goldLeaf: number | null;
   raisedBorder: number | null;
+  backMotif: number | null;
 }
 
 // Sama dengan batas di backend: custom hanya di atas Small (10x12 cm).
@@ -53,6 +55,7 @@ export function quoteStandard(size: PricedSize): Quote | null {
     base: size.base_price,
     goldLeaf: size.gold_leaf_price,
     raisedBorder: size.raised_border_price,
+    backMotif: size.back_motif_price,
   };
 }
 
@@ -87,6 +90,7 @@ export function quoteCustom(
     base: Math.round(base / ROUNDING) * ROUNDING,
     goldLeaf: list[tier].gold_leaf_price,
     raisedBorder: list[tier].raised_border_price,
+    backMotif: list[tier].back_motif_price,
   };
 }
 
@@ -100,10 +104,64 @@ export function customSizeError(length: number | null, width: number | null) {
   return "";
 }
 
-export function addOnLabel(item: { gold_leaf: boolean; raised_border: boolean }) {
+export const backCoverLabels: Record<string, string> = {
+  flannel: "Belakang Kain Flanel",
+  plain: "Belakang Cat Polos",
+  motif: "Belakang Motif",
+};
+
+export interface PriceLine {
+  label: string;
+  amount: number; // 0 berarti gratis
+}
+
+// Rincian harga satu ikon untuk invoice. null kalau tidak ada yang perlu
+// dirinci, atau harga tambahannya tidak tercatat (pesanan lama).
+export function priceLines(item: {
+  price: number;
+  size?: { name: string; size: string };
+  gold_leaf: boolean;
+  raised_border: boolean;
+  hook: boolean;
+  back_cover: string;
+  gold_leaf_price: number | null;
+  raised_border_price: number | null;
+  back_motif_price: number | null;
+}): PriceLine[] | null {
+  const extras: { label: string; amount: number | null }[] = [];
+  if (item.gold_leaf)
+    extras.push({ label: "Gold Leaf", amount: item.gold_leaf_price });
+  if (item.raised_border)
+    extras.push({ label: "Raised Border", amount: item.raised_border_price });
+  if (item.back_cover)
+    extras.push({
+      label: backCoverLabels[item.back_cover] ?? item.back_cover,
+      amount: item.back_cover === "motif" ? item.back_motif_price : 0,
+    });
+  if (item.hook) extras.push({ label: "Pengait", amount: 0 });
+
+  const known = extras.filter((e): e is PriceLine => e.amount !== null);
+  const base = item.price - known.reduce((sum, e) => sum + e.amount, 0);
+  // Harga yang diturunkan manual sampai di bawah tambahannya tidak bisa dirinci.
+  if (extras.length === 0 || known.length < extras.length || base <= 0)
+    return null;
+  return [
+    { label: `Ikon ${item.size?.name} (${item.size?.size})`, amount: base },
+    ...known,
+  ];
+}
+
+export function addOnLabel(item: {
+  gold_leaf: boolean;
+  raised_border: boolean;
+  hook?: boolean;
+  back_cover?: string;
+}) {
   return [
     item.gold_leaf && "Gold Leaf",
     item.raised_border && "Raised Border",
+    item.hook && "Pengait",
+    item.back_cover && backCoverLabels[item.back_cover],
   ]
     .filter(Boolean)
     .join(" + ");

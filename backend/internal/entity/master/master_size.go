@@ -14,6 +14,7 @@ type MasterSize struct {
 	// Harga tambahan; NULL berarti tidak tersedia untuk ukuran ini.
 	GoldLeafPrice     *float64 `json:"gold_leaf_price"`
 	RaisedBorderPrice *float64 `json:"raised_border_price"`
+	BackMotifPrice    *float64 `json:"back_motif_price"` // motif di sisi belakang
 
 	adminsistrator.BaseModel
 }

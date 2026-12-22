@@ -174,6 +174,12 @@ func main() {
 			purchaseOrderUC,
 		)
 
+	purchaseRequestH := purchaseOrderHandlerPkg.NewPurchaseRequestHandler(
+		purchaseOrderUsecasePkg.NewPurchaseRequestUsecase(
+			purchaseOrderRepoPkg.NewPurchaseRequestRepository(config.DB),
+		),
+	)
+
 	// Inventory
 	inventoryH := inventoryHandlerPkg.NewInventoryHandler(
 		inventoryUsecasePkg.NewInventoryUsecase(
@@ -209,7 +215,16 @@ func main() {
 	{
 		auth.RegisterMeRoute(protected, authH)
 		commission.RegisterSharedRoutes(protected, commissionH)
+		inventoryRouter.RegisterSharedRoutes(protected, inventoryH)
 		protected.POST("/upload", uploadHandler.UploadFile)
+	}
+
+	// Hanya pelukis: admin memantau papan kerja tanpa mengubahnya.
+	painterOnly := protected.Group("/")
+	painterOnly.Use(middleware.RequirePainter())
+	{
+		commission.RegisterPainterRoutes(painterOnly, commissionH)
+		purchaseOrderRouter.RegisterPainterRoutes(painterOnly, purchaseRequestH)
 	}
 
 	// Rute baru masuk ke sini, kecuali memang boleh dibuka pelukis.
@@ -245,6 +260,7 @@ func main() {
 			adminOnly,
 			purchaseOrderH,
 		)
+		purchaseOrderRouter.RegisterPurchaseRequestRoutes(adminOnly, purchaseRequestH)
 
 		inventoryRouter.RegisterInventoryRoutes(adminOnly, inventoryH)
 

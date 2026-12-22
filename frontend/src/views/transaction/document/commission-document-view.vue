@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { addOnLabel } from "../../../utils/pricing";
+import { addOnLabel, priceLines } from "../../../utils/pricing";
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { Printer } from "lucide-vue-next";
@@ -48,6 +48,14 @@ onMounted(async () => {
     errorMessage.value = apiError(err, "Gagal memuat dokumen");
   }
 });
+
+const discount = computed(() => {
+  const c = commission.value;
+  return c ? c.subtotal + c.revision_fee - c.total_price : 0;
+});
+const paidRevisions = computed(
+  () => commission.value?.revisions?.filter((r) => r.fee).length ?? 0
+);
 
 const clientAddress = computed(() => {
   const client = commission.value?.client;
@@ -204,11 +212,27 @@ function printDocument() {
                     {{ item.size?.name }} ({{ item.size?.size }}) ·
                     {{ item.material?.name }} · {{ item.style?.name }}
                   </p>
-                  <p v-if="addOnLabel(item)" class="text-xs text-[#6B5D45]">
+                  <dl
+                    v-if="priceLines(item)"
+                    class="mt-1.5 grid grid-cols-[1fr_auto] gap-x-6 gap-y-0.5 max-w-sm text-xs text-[#6B5D45]">
+                    <template
+                      v-for="line in priceLines(item)"
+                      :key="line.label">
+                      <dt>{{ line.label }}</dt>
+                      <dd class="text-right whitespace-nowrap">
+                        {{
+                          line.amount > 0 ? formatRupiah(line.amount) : "Gratis"
+                        }}
+                      </dd>
+                    </template>
+                  </dl>
+                  <p
+                    v-else-if="addOnLabel(item)"
+                    class="text-xs text-[#6B5D45]">
                     Termasuk {{ addOnLabel(item) }}
                   </p>
                 </td>
-                <td class="py-3 text-right whitespace-nowrap">
+                <td class="py-3 text-right font-medium whitespace-nowrap">
                   {{ formatRupiah(item.price) }}
                 </td>
               </tr>
@@ -217,13 +241,17 @@ function printDocument() {
 
           <div class="flex justify-end pt-4 break-inside-avoid">
             <dl class="grid grid-cols-2 gap-y-1 w-80 [&>dd]:text-right">
-              <template v-if="commission.subtotal > commission.total_price">
+              <template v-if="discount > 0 || commission.revision_fee > 0">
                 <dt>Subtotal</dt>
                 <dd>{{ formatRupiah(commission.subtotal) }}</dd>
-                <dt>Diskon</dt>
-                <dd>
-                  - {{ formatRupiah(commission.subtotal - commission.total_price) }}
-                </dd>
+                <template v-if="discount > 0">
+                  <dt>Diskon</dt>
+                  <dd>- {{ formatRupiah(discount) }}</dd>
+                </template>
+                <template v-if="commission.revision_fee > 0">
+                  <dt>Biaya revisi ({{ paidRevisions }}x)</dt>
+                  <dd>{{ formatRupiah(commission.revision_fee) }}</dd>
+                </template>
               </template>
               <dt class="font-semibold">Total</dt>
               <dd class="font-semibold">

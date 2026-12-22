@@ -5,7 +5,7 @@ import { Check, ExternalLink } from "lucide-vue-next";
 import api from "../../services/api";
 import { studio } from "../../config/studio";
 import { stageLabel } from "../../composables/commission/useProgress";
-import { formatDate } from "../../utils/format";
+import { apiError, formatDate, formatRupiah } from "../../utils/format";
 import { cekResiLink } from "../../utils/tracking";
 import logo from "../../assets/logo.png";
 
@@ -15,7 +15,23 @@ interface Tracking {
   status: string;
   order_date: string;
   deadline: string;
-  items: { saint: string; size: string; style: string }[];
+  items: {
+    id: number;
+    saint: string;
+    size: string;
+    style: string;
+    steps: { step: string; status: string }[];
+    can_revise: boolean;
+  }[];
+  revisions: {
+    item_id: number;
+    comment: string;
+    paid: boolean;
+    fee: number | null;
+    done: boolean;
+    created_at: string;
+  }[];
+  free_revisions: number;
   progress: {
     id: number;
     stage: string;
@@ -77,12 +93,20 @@ const latestProgress = computed(() => {
   return list[list.length - 1];
 });
 
+// Kartu yang sedang dikerjakan; kalau tidak ada, tahap pada foto terakhir.
+const currentStage = computed(() => {
+  const active = (order.value?.items ?? [])
+    .flatMap((item) => item.steps)
+    .filter((step) => step.status === "in_progress");
+  return active[active.length - 1]?.step ?? latestProgress.value?.stage;
+});
+
 const steps = computed(() => {
   const current = flow.indexOf(order.value?.status ?? "");
   const details = [
     order.value ? `Dipesan ${formatDate(order.value.order_date)}` : "",
-    current === 1 && latestProgress.value
-      ? `Tahap ${stageLabel(latestProgress.value.stage)}`
+    current === 1 && currentStage.value
+      ? `Tahap ${stageLabel(currentStage.value)}`
       : current === 1
       ? "Sedang dilukis"
       : "",
@@ -100,6 +124,88 @@ const steps = computed(() => {
     })
   );
 });
+
+const isWorking = computed(() => order.value?.status === "in_progress");
+
+function doneCount(steps: { status: string }[]) {
+  return steps.filter((s) => s.status === "done").length;
+}
+
+const stepText: Record<string, string> = {
+  todo: "Belum",
+  in_progress: "Dikerjakan",
+  done: "Selesai",
+};
+
+// ===== Revisi =====
+const revisable = computed(
+  () => order.value?.items.filter((item) => item.can_revise) ?? []
+);
+const isNextPaid = computed(
+  () =>
+    (order.value?.revisions.length ?? 0) >= (order.value?.free_revisions ?? 0)
+);
+const chosenItem = ref<number | null>(null);
+const itemId = computed(
+  () =>
+    revisable.value.find((item) => item.id === chosenItem.value)?.id ??
+    revisable.value[0]?.id
+);
+const comment = ref("");
+const acceptPaid = ref(false);
+const isSending = ref(false);
+const revisionError = ref("");
+const isSent = ref(false);
+const approvedName = ref("");
+
+async function approve() {
+  const item = revisable.value.find((i) => i.id === itemId.value);
+  if (
+    !item ||
+    !confirm(
+      `Ikon ${item.saint} sudah cocok dan tidak perlu direvisi? Pelukis akan lanjut ke tahap berikutnya.`
+    )
+  )
+    return;
+
+  isSending.value = true;
+  revisionError.value = "";
+  isSent.value = false;
+  try {
+    await api.post(`/public/tracking/${route.params.token}/approve`, {
+      item_id: item.id,
+    });
+    comment.value = "";
+    acceptPaid.value = false;
+    approvedName.value = item.saint;
+  } catch (err) {
+    revisionError.value = apiError(err, "Gagal mengirim. Coba lagi.");
+  } finally {
+    isSending.value = false;
+  }
+  await load();
+}
+
+async function sendRevision() {
+  isSending.value = true;
+  approvedName.value = "";
+  revisionError.value = "";
+  try {
+    await api.post(`/public/tracking/${route.params.token}/revisions`, {
+      item_id: itemId.value,
+      comment: comment.value,
+      accept_paid: acceptPaid.value,
+    });
+    comment.value = "";
+    acceptPaid.value = false;
+    isSent.value = true;
+  } catch (err) {
+    revisionError.value = apiError(err, "Gagal mengirim. Coba lagi.");
+  } finally {
+    isSending.value = false;
+  }
+  await load();
+}
 
 const newestFirst = computed(() => [...(order.value?.progress ?? [])].reverse());
 </script>
@@ -133,6 +239,38 @@ const newestFirst = computed(() => [...(order.value?.progress ?? [])].reverse())
               <span class="block text-xs text-[#6B5D45]">
                 {{ item.size }} · {{ item.style }}
               </span>
+              <details v-if="isWorking" class="mt-2">
+                <summary class="cursor-pointer text-xs text-[#6B5D45]">
+                  {{ doneCount(item.steps) }} dari {{ item.steps.length }} tahap
+                  selesai
+                  <span
+                    class="block mt-1.5 h-1.5 rounded-full bg-[#E5D9BF] overflow-hidden">
+                    <span
+                      class="block h-full bg-[#4C8C5B]"
+                      :style="{
+                        width: `${
+                          (doneCount(item.steps) / item.steps.length) * 100
+                        }%`,
+                      }"></span>
+                  </span>
+                </summary>
+                <ol class="mt-3 space-y-1.5 text-xs">
+                  <li
+                    v-for="step in item.steps"
+                    :key="step.step"
+                    class="flex justify-between gap-3"
+                    :class="
+                      step.status === 'done'
+                        ? 'text-[#4C8C5B]'
+                        : step.status === 'in_progress'
+                        ? 'font-semibold text-[#8A6D1F]'
+                        : 'text-[#8A7A5C]'
+                    ">
+                    <span>{{ stageLabel(step.step) }}</span>
+                    <span>{{ stepText[step.status] }}</span>
+                  </li>
+                </ol>
+              </details>
             </li>
           </ul>
           <p
@@ -219,6 +357,113 @@ const newestFirst = computed(() => [...(order.value?.progress ?? [])].reverse())
               Nomor resi sudah terisi, tinggal tekan tombol cek di sana.
             </p>
           </template>
+        </section>
+
+        <section
+          v-if="
+            revisable.length > 0 || order.revisions.length > 0 || approvedName
+          "
+          class="bg-white border border-[#E5D9BF] rounded-xl p-6 space-y-4 text-sm">
+          <h2 class="text-base font-semibold">Revisi</h2>
+          <p v-if="approvedName" role="status" class="text-[#4C8C5B]">
+            Terima kasih! {{ approvedName }} sudah disetujui, pelukis akan lanjut
+            ke tahap berikutnya.
+          </p>
+          <ul v-if="order.revisions.length > 0" class="space-y-3">
+            <li
+              v-for="(revision, index) in order.revisions"
+              :key="index"
+              class="p-3 border border-[#E5D9BF] rounded-lg">
+              <p class="flex justify-between gap-3 text-xs text-[#6B5D45]">
+                <span>
+                  Revisi ke-{{ index + 1 }} ·
+                  {{ formatDate(revision.created_at) }}
+                </span>
+                <span
+                  :class="revision.done ? 'text-[#4C8C5B]' : 'text-[#8A6D1F]'">
+                  {{ revision.done ? "Selesai" : "Diproses" }}
+                </span>
+              </p>
+              <p class="mt-1 whitespace-pre-line break-words">
+                {{ revision.comment }}
+              </p>
+              <p v-if="revision.paid" class="mt-1 text-xs font-medium">
+                {{
+                  revision.fee === null
+                    ? "Biayanya akan dikabari studio"
+                    : `Biaya ${formatRupiah(revision.fee)}, ditambahkan ke invoice`
+                }}
+              </p>
+            </li>
+          </ul>
+
+          <form
+            v-if="revisable.length > 0"
+            @submit.prevent="sendRevision"
+            class="space-y-3">
+            <p class="text-[#6B5D45]">
+              Ada yang kurang cocok? Tulis semuanya sekaligus, karena satu kiriman
+              dihitung satu revisi.
+              <template v-if="!isNextPaid">
+                Sisa revisi gratis:
+                <strong>{{
+                  order.free_revisions - order.revisions.length
+                }}</strong
+                >.
+              </template>
+            </p>
+            <select
+              v-if="revisable.length > 1"
+              :value="itemId"
+              @change="
+                chosenItem = Number(($event.target as HTMLSelectElement).value)
+              "
+              aria-label="Ikon yang direvisi"
+              class="w-full px-3 py-2.5 border border-[#D9CBB0] rounded-lg">
+              <option v-for="item in revisable" :key="item.id" :value="item.id">
+                {{ item.saint }} ({{ item.size }})
+              </option>
+            </select>
+            <textarea
+              v-model="comment"
+              rows="4"
+              maxlength="1000"
+              required
+              aria-label="Isi revisi"
+              placeholder="Misalnya: warna jubah kurang terang"
+              class="w-full px-3 py-2.5 border border-[#D9CBB0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40"></textarea>
+            <label
+              v-if="isNextPaid"
+              class="flex items-start gap-2 p-3 rounded-lg bg-[#C9A24B]/15">
+              <input
+                v-model="acceptPaid"
+                type="checkbox"
+                required
+                class="mt-1 accent-[#7A1F2B]" />
+              Jatah revisi gratis sudah habis. Saya setuju revisi ini dikenakan
+              biaya yang ditentukan studio.
+            </label>
+            <p v-if="revisionError" class="text-[#B23A32]">
+              {{ revisionError }}
+            </p>
+            <button
+              type="submit"
+              :disabled="isSending"
+              class="w-full py-3 bg-[#7A1F2B] text-white font-medium rounded-lg hover:bg-[#5F1621] disabled:opacity-50">
+              {{ isSending ? "Mengirim..." : "Kirim Revisi" }}
+            </button>
+            <button
+              type="button"
+              :disabled="isSending"
+              @click="approve"
+              class="w-full flex items-center justify-center gap-2 py-3 border border-[#4C8C5B] text-[#3B7348] font-medium rounded-lg hover:bg-[#4C8C5B]/10 disabled:opacity-50">
+              <Check :size="16" />
+              Sudah cocok, tidak ada revisi
+            </button>
+          </form>
+          <p v-else-if="isSent" class="text-[#4C8C5B]">
+            Permintaan revisi terkirim ke pelukis.
+          </p>
         </section>
 
         <section

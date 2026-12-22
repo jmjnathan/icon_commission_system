@@ -15,14 +15,17 @@ type Commission struct {
 	Deadline      time.Time           `json:"deadline"`
 	Notes         string              `json:"notes"`
 	Status        string              `gorm:"default:pending" json:"status"`
-	Subtotal      float64             `json:"subtotal"`                             // total harga item sebelum diskon
-	DiscountType  string              `json:"discount_type"`                        // "percent" atau "fixed"
-	DiscountValue float64             `json:"discount_value"`                       // nilai diskon (misal 10 untuk 10%, atau 50000 untuk potongan tetap)
-	TotalPrice    float64             `json:"total_price"`                          // subtotal - diskon (harga final)
-	PaymentStatus string              `gorm:"default:unpaid" json:"payment_status"` // unpaid, partial, paid
+	Subtotal      float64             `json:"subtotal"`                               // total harga item sebelum diskon
+	DiscountType  string              `json:"discount_type"`                          // "percent" atau "fixed"
+	DiscountValue float64             `json:"discount_value"`                         // nilai diskon (misal 10 untuk 10%, atau 50000 untuk potongan tetap)
+	RevisionFee   float64             `gorm:"not null;default:0" json:"revision_fee"` // total biaya revisi di luar jatah gratis
+	TotalPrice    float64             `json:"total_price"`                            // subtotal - diskon + biaya revisi
+	PaymentStatus string              `gorm:"default:unpaid" json:"payment_status"`   // unpaid, partial, paid
 	Items         []CommissionItem    `json:"items" gorm:"foreignKey:CommissionID"`
 	Photos        []CommissionPhoto   `json:"photos" gorm:"foreignKey:CommissionID"`
 	Payments      []CommissionPayment `json:"payments" gorm:"foreignKey:CommissionID"`
+
+	Revisions []CommissionRevision `json:"revisions" gorm:"foreignKey:CommissionID;constraint:-"`
 
 	Courier        string     `json:"courier"`
 	TrackingNumber string     `json:"tracking_number"`

@@ -8,6 +8,7 @@ import {
   Printer,
 } from "lucide-vue-next";
 import CommissionProgress from "./commission-progress.vue";
+import CommissionRevisions from "./commission-revisions.vue";
 import CommissionTracking from "./commission-tracking.vue";
 import { whatsappLink } from "../../../utils/whatsapp";
 import { computed, ref, watch } from "vue";
@@ -54,31 +55,38 @@ const emit = defineEmits<{
 const router = useRouter();
 const toast = useToast();
 const { confirm } = useConfirm();
-const { cancel, remove } = useCommission();
+const { commissions, cancel, remove } = useCommission();
+
+// Diambil dari daftar supaya ikut berubah setelah biaya revisi disimpan.
+const current = computed(
+  () =>
+    commissions.value.find((c) => c.id === props.commission?.id) ??
+    props.commission
+);
 
 const isProduced = computed(() =>
   ["in_progress", "completed", "delivered"].includes(
-    props.commission?.status ?? ""
+    current.value?.status ?? ""
   )
 );
-const canEdit = computed(() => props.commission?.status !== "cancelled");
+const canEdit = computed(() => current.value?.status !== "cancelled");
 const canCancel = computed(
-  () => !["cancelled", "delivered"].includes(props.commission?.status ?? "")
+  () => !["cancelled", "delivered"].includes(current.value?.status ?? "")
 );
 const canDelete = computed(
-  () => !isProduced.value && !props.commission?.payments?.length
+  () => !isProduced.value && !current.value?.payments?.length
 );
 
 const chatLink = computed(() =>
-  props.commission ? whatsappLink(props.commission) : null
+  current.value ? whatsappLink(current.value) : null
 );
 
 // ===== Untung =====
 const cost = computed(() =>
-  props.commission ? materialCost(props.commission) : null
+  current.value ? materialCost(current.value) : null
 );
 const profit = computed(
-  () => (props.commission?.total_price ?? 0) - (cost.value ?? 0)
+  () => (current.value?.total_price ?? 0) - (cost.value ?? 0)
 );
 
 // ===== Batal & hapus =====
@@ -89,21 +97,21 @@ const isWorking = ref(false);
 const hasStockMaterials = computed(
   () =>
     isProduced.value &&
-    !!props.commission?.items.some((i) =>
+    !!current.value?.items.some((i) =>
       i.materials?.some((m) => m.product_id !== null)
     )
 );
 
-watch([() => props.visible, () => props.commission?.id], () => {
+watch([() => props.visible, () => current.value?.id], () => {
   showCancel.value = false;
   returnMaterials.value = true;
 });
 
 async function handleCancel() {
-  if (!props.commission) return;
+  if (!current.value) return;
   isWorking.value = true;
   try {
-    await cancel(props.commission.id, returnMaterials.value);
+    await cancel(current.value.id, returnMaterials.value);
     toast.success("Pesanan dibatalkan");
     emit("hide");
   } catch (err) {
@@ -114,8 +122,8 @@ async function handleCancel() {
 }
 
 async function handleDelete() {
-  if (!props.commission) return;
-  const { id, client } = props.commission;
+  if (!current.value) return;
+  const { id, client } = current.value;
   const confirmed = await confirm({
     title: "Hapus Pesanan",
     message: `Yakin ingin menghapus pesanan #${id} (${client?.name})? Tindakan ini tidak dapat dibatalkan.`,
@@ -137,16 +145,16 @@ async function handleDelete() {
 }
 
 function handleEdit() {
-  router.push(`/transaction/commissions/${props.commission?.id}/edit`);
+  router.push(`/transaction/commissions/${current.value?.id}/edit`);
 }
 
 const remainingAmount = computed(() => {
-  if (!props.commission) return 0;
-  const paid = (props.commission.payments || []).reduce(
+  if (!current.value) return 0;
+  const paid = (current.value.payments || []).reduce(
     (sum, p) => sum + p.amount,
     0
   );
-  return Math.max(props.commission.total_price - paid, 0);
+  return Math.max(current.value.total_price - paid, 0);
 });
 
 function paymentBadge(status: string) {
@@ -183,36 +191,36 @@ function paymentTypeLabel(type: string) {
     header-title="Detail Komisi"
     width-class="w-full max-w-2xl"
     @hide="emit('hide')">
-    <div v-if="commission" class="space-y-6">
+    <div v-if="current" class="space-y-6">
       <!-- Info Umum -->
       <div class="flex items-start justify-between">
         <div class="space-y-2">
           <div class="flex items-center gap-2 text-sm text-[#3A2E1F]">
             <User :size="16" class="text-[#8A7A5C]" />
-            <span class="font-medium">{{ commission.client?.name }}</span>
+            <span class="font-medium">{{ current.client?.name }}</span>
           </div>
           <div class="flex items-center gap-2 text-sm text-[#6B5D45]">
             <Calendar :size="16" class="text-[#8A7A5C]" />
-            <span>Deadline: {{ formatDate(commission.deadline) }}</span>
+            <span>Deadline: {{ formatDate(current.deadline) }}</span>
           </div>
           <div
-            v-if="commission.notes"
+            v-if="current.notes"
             class="flex items-start gap-2 text-sm text-[#6B5D45]">
             <FileText :size="16" class="text-[#8A7A5C] mt-0.5" />
-            <span>{{ commission.notes }}</span>
+            <span>{{ current.notes }}</span>
           </div>
         </div>
         <span
           class="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
-          :class="statusBadge(commission.status)">
-          {{ commission.status.toUpperCase() }}
+          :class="statusBadge(current.status)">
+          {{ current.status.toUpperCase() }}
         </span>
       </div>
 
       <!-- Dokumen & chat -->
       <div class="flex flex-wrap gap-2 text-sm font-medium">
         <RouterLink
-          :to="`/transaction/commissions/${commission.id}/invoice`"
+          :to="`/transaction/commissions/${current.id}/invoice`"
           target="_blank"
           class="flex items-center gap-2 px-3 py-1.5 text-[#7A1F2B] border border-[#7A1F2B]/40 rounded-lg hover:bg-[#7A1F2B]/5 transition">
           <Printer :size="14" />
@@ -230,14 +238,14 @@ function paymentTypeLabel(type: string) {
       </div>
 
       <!-- Foto Referensi -->
-      <div v-if="commission.photos && commission.photos.length > 0">
+      <div v-if="current.photos && current.photos.length > 0">
         <p
           class="text-xs font-semibold text-[#8A7A5C] uppercase tracking-wide mb-2">
           Foto Referensi
         </p>
         <div class="flex flex-wrap gap-3">
           <img
-            v-for="photo in commission.photos"
+            v-for="photo in current.photos"
             :key="photo.id"
             :src="photo.file_url"
             class="w-20 h-20 rounded-lg object-cover border border-[#E5D9BF]" />
@@ -248,11 +256,11 @@ function paymentTypeLabel(type: string) {
       <div>
         <p
           class="text-xs font-semibold text-[#8A7A5C] uppercase tracking-wide mb-2">
-          Detail Ikon Pesanan ({{ commission.items?.length || 0 }} item)
+          Detail Ikon Pesanan ({{ current.items?.length || 0 }} item)
         </p>
         <div class="space-y-3">
           <div
-            v-for="(item, index) in commission.items"
+            v-for="(item, index) in current.items"
             :key="item.id"
             class="border border-[#E5D9BF] rounded-lg p-4">
             <div class="flex items-start justify-between mb-2">
@@ -306,17 +314,19 @@ function paymentTypeLabel(type: string) {
       </div>
 
       <CommissionProgress
-        :commission-id="commission.id"
-        :status="commission.status" />
+        :commission-id="current.id"
+        :status="current.status" />
 
-      <CommissionTracking :commission-id="commission.id" />
+      <CommissionRevisions :commission="current" />
+
+      <CommissionTracking :commission-id="current.id" />
 
       <!-- Total -->
       <div class="flex justify-end pt-4 border-t border-[#E5D9BF]">
         <div class="text-right">
           <p class="text-xs text-[#8A7A5C]">Total Harga</p>
           <p class="text-lg font-semibold text-[#3A2E1F]">
-            Rp {{ commission.total_price?.toLocaleString("id-ID") }}
+            Rp {{ current.total_price?.toLocaleString("id-ID") }}
           </p>
         </div>
       </div>
@@ -324,31 +334,41 @@ function paymentTypeLabel(type: string) {
       <div class="pt-4 border-t border-[#E5D9BF] space-y-1 text-sm">
         <div class="flex justify-between text-[#6B5D45]">
           <span>Subtotal</span>
-          <span>Rp {{ commission.subtotal?.toLocaleString("id-ID") }}</span>
+          <span>Rp {{ current.subtotal?.toLocaleString("id-ID") }}</span>
         </div>
         <div
-          v-if="commission.discount_value > 0"
+          v-if="current.discount_value > 0"
           class="flex justify-between text-[#B23A32]">
           <span
             >Diskon ({{
-              commission.discount_type === "percent"
-                ? commission.discount_value + "%"
+              current.discount_type === "percent"
+                ? current.discount_value + "%"
                 : "Nominal"
             }})</span
           >
           <span
             >- Rp
             {{
-              (commission.subtotal - commission.total_price).toLocaleString(
+              (
+                current.subtotal +
+                current.revision_fee -
+                current.total_price
+              ).toLocaleString(
                 "id-ID"
               )
             }}</span
           >
         </div>
         <div
+          v-if="current.revision_fee > 0"
+          class="flex justify-between text-[#6B5D45]">
+          <span>Biaya revisi</span>
+          <span>+ {{ formatRupiah(current.revision_fee) }}</span>
+        </div>
+        <div
           class="flex justify-between text-base font-semibold text-[#3A2E1F]">
           <span>Total Tagihan</span>
-          <span>Rp {{ commission.total_price?.toLocaleString("id-ID") }}</span>
+          <span>Rp {{ current.total_price?.toLocaleString("id-ID") }}</span>
         </div>
       </div>
 
@@ -361,19 +381,19 @@ function paymentTypeLabel(type: string) {
           </p>
           <span
             class="px-2 py-0.5 rounded-full text-xs font-medium"
-            :class="paymentBadge(commission.payment_status)">
-            {{ paymentStatusLabel(commission.payment_status) }}
+            :class="paymentBadge(current.payment_status)">
+            {{ paymentStatusLabel(current.payment_status) }}
           </span>
         </div>
 
         <p
-          v-if="!commission.payments || commission.payments.length === 0"
+          v-if="!current.payments || current.payments.length === 0"
           class="text-sm text-[#8A7A5C]">
           Belum ada pembayaran.
         </p>
         <div v-else class="space-y-2">
           <div
-            v-for="p in commission.payments"
+            v-for="p in current.payments"
             :key="p.id"
             class="flex items-center justify-between text-sm border border-[#E5D9BF] rounded-lg px-3 py-2">
             <div>
@@ -387,7 +407,7 @@ function paymentTypeLabel(type: string) {
                 >+ Rp {{ p.amount.toLocaleString("id-ID") }}</span
               >
               <RouterLink
-                :to="`/transaction/commissions/${commission.id}/receipt/${p.id}`"
+                :to="`/transaction/commissions/${current.id}/receipt/${p.id}`"
                 target="_blank"
                 class="flex items-center gap-1 text-xs font-medium text-[#7A1F2B] hover:underline">
                 <Printer :size="12" />
@@ -406,8 +426,8 @@ function paymentTypeLabel(type: string) {
         </div>
 
         <button
-          v-if="commission.payment_status !== 'paid' && canEdit"
-          @click="emit('add-payment', commission)"
+          v-if="current.payment_status !== 'paid' && canEdit"
+          @click="emit('add-payment', current)"
           class="w-full mt-3 py-2 text-sm font-medium text-[#7A1F2B] border border-[#7A1F2B]/40 rounded-lg hover:bg-[#7A1F2B]/5 transition">
           + Catat Pembayaran
         </button>
@@ -415,7 +435,7 @@ function paymentTypeLabel(type: string) {
 
       <!-- Untung -->
       <div
-        v-if="commission.status !== 'cancelled'"
+        v-if="current.status !== 'cancelled'"
         class="pt-4 border-t border-[#E5D9BF] space-y-1 text-sm">
         <p
           class="text-xs font-semibold text-[#8A7A5C] uppercase tracking-wide mb-2">
@@ -427,7 +447,7 @@ function paymentTypeLabel(type: string) {
         <template v-else>
           <div class="flex justify-between text-[#6B5D45]">
             <span>Total tagihan</span>
-            <span>{{ formatRupiah(commission.total_price) }}</span>
+            <span>{{ formatRupiah(current.total_price) }}</span>
           </div>
           <div class="flex justify-between text-[#6B5D45]">
             <span>Biaya bahan</span>
@@ -448,7 +468,7 @@ function paymentTypeLabel(type: string) {
         class="p-4 rounded-lg bg-[#B23A32]/5 border border-[#B23A32]/20 space-y-3 text-sm">
         <p class="text-[#3A2E1F]">
           Batalkan pesanan ini? Pesanan yang batal tidak bisa diaktifkan lagi.
-          <template v-if="commission.payments?.length">
+          <template v-if="current.payments?.length">
             Pembayaran yang sudah masuk tetap tercatat; kalau uangnya
             dikembalikan, catat di Arus Kas Keluar.
           </template>

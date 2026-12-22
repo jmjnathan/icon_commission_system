@@ -3,6 +3,7 @@ import api from "../../services/api";
 
 export interface CommissionProgress {
   id: number;
+  commission_item_id: number | null;
   stage: string;
   file_url: string;
   note: string;
@@ -11,16 +12,34 @@ export interface CommissionProgress {
 }
 
 export const progressStages = [
+  { value: "persiapan_media", label: "Persiapan Media" },
+  { value: "raised_border", label: "Raised Border" },
+  { value: "linen", label: "Apply Linen" },
+  { value: "gesso", label: "Gesso & Amplas" },
   { value: "sketsa", label: "Sketsa" },
-  { value: "warna_dasar", label: "Warna Dasar" },
-  { value: "pewarnaan", label: "Pewarnaan" },
   { value: "gold_leaf", label: "Gold Leaf" },
-  { value: "finishing", label: "Finishing" },
-  { value: "selesai", label: "Selesai" },
+  { value: "warna_dasar", label: "Warna Dasar" },
+  { value: "warna_terang_1", label: "Warna Terang 1" },
+  { value: "warna_terang_2", label: "Warna Terang 2" },
+  { value: "warna_terang_3", label: "Warna Terang 3" },
+  { value: "highlight", label: "Highlight" },
+  { value: "revisi", label: "Koreksi & Revisi" },
+  { value: "varnish", label: "Varnish" },
+  { value: "pengait", label: "Pasang Pengait" },
+  { value: "sampul_belakang", label: "Sampul Belakang" },
+  { value: "pengemasan", label: "Pengemasan" },
+  { value: "dikirim", label: "Dikirim" },
 ];
 
+// Tahap pada foto dari sebelum ada papan kerja.
+const legacyLabels: Record<string, string> = {
+  pewarnaan: "Pewarnaan",
+  finishing: "Finishing",
+  selesai: "Selesai",
+};
+
 export function stageLabel(value: string) {
-  return progressStages.find((stage) => stage.value === value)?.label ?? value;
+  return progressStages.find((stage) => stage.value === value)?.label ?? legacyLabels[value] ?? value;
 }
 
 export function useProgress() {
@@ -37,7 +56,12 @@ export function useProgress() {
 
   async function add(
     commissionId: number,
-    payload: { stage: string; file_url: string; note: string }
+    payload: {
+      stage: string;
+      file_url: string;
+      note: string;
+      item_id?: number;
+    }
   ) {
     await api.post(`/commissions/${commissionId}/progress`, payload);
   }

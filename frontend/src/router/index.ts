@@ -7,8 +7,11 @@ import StyleView from "../views/master/style/style-view.vue";
 import ObjectView from "../views/master/object/object-view.vue";
 import ClientView from "../views/transaction/client/client-view.vue";
 import CommissionListView from "../views/transaction/commission/commission-list-view.vue";
+import WorkBoardView from "../views/transaction/board/work-board-view.vue";
 import UserView from "../views/setting/user-view.vue";
 import PainterView from "../views/painter/painter-view.vue";
+import PainterStockView from "../views/painter/painter-stock-view.vue";
+import PainterRequestView from "../views/painter/painter-request-view.vue";
 import CommissionView from "../views/transaction/commission/commission-view.vue";
 import HistoryTransactionView from "../views/history-transaction/history-transaction-view.vue";
 import CashInView from "../views/cashflow/cashin/cashin-view.vue";
@@ -48,11 +51,22 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    // Satu-satunya halaman untuk pelukis.
     path: "/pelukis",
     name: "Painter",
     component: PainterView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, painter: true },
+  },
+  {
+    path: "/pelukis/gudang",
+    name: "PainterStock",
+    component: PainterStockView,
+    meta: { requiresAuth: true, painter: true },
+  },
+  {
+    path: "/pelukis/permintaan",
+    name: "PainterRequest",
+    component: PainterRequestView,
+    meta: { requiresAuth: true, painter: true },
   },
   {
     path: "/master/size",
@@ -94,6 +108,12 @@ const routes = [
     path: "/transaction/commissions",
     name: "CommissionList",
     component: CommissionListView,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/transaction/board",
+    name: "WorkBoard",
+    component: WorkBoardView,
     meta: { requiresAuth: true },
   },
   {
@@ -200,7 +220,7 @@ router.beforeEach((to, _from) => {
 
   // Hanya mengatur tampilan; aksesnya sendiri dijaga oleh backend.
   const isPainter = localStorage.getItem("role") === "painter";
-  if (to.meta.requiresAuth && isPainter !== (to.name === "Painter")) {
+  if (to.meta.requiresAuth && isPainter !== !!to.meta.painter) {
     return isPainter ? "/pelukis" : "/";
   }
 });

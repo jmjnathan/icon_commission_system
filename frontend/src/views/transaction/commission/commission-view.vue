@@ -73,12 +73,20 @@ onMounted(async () => {
     discountType.value = order.discount_type as "" | "percent" | "fixed";
     discountValue.value = order.discount_value || null;
     itemRows.value = order.items.map((item) => ({
+      id: item.id,
       saintId: item.saint_id,
       sizeId: item.size_id ?? CUSTOM,
       customLength: item.custom_length || null,
       customWidth: item.custom_width || null,
       goldLeaf: item.gold_leaf,
       raisedBorder: item.raised_border,
+      hook: item.hook,
+      backCover: item.back_cover as BackCover,
+      addOnPrices: {
+        goldLeaf: item.gold_leaf_price,
+        raisedBorder: item.raised_border_price,
+        backCover: item.back_motif_price,
+      },
       materialId: item.material_id,
       styleId: item.style_id,
       price: item.price,
@@ -137,13 +145,22 @@ interface ItemMaterialRow {
   remark: string;
 }
 
+// Kosong hanya untuk pesanan dari sebelum pilihan ini ada.
+type AddOnKey = "goldLeaf" | "raisedBorder" | "backCover";
+type BackCover = "" | "flannel" | "plain" | "motif";
+
 interface ItemRow {
+  id?: number; // terisi untuk item yang sudah tersimpan
   saintId: number | null;
   sizeId: number | typeof CUSTOM | null;
   customLength: number | null;
   customWidth: number | null;
   goldLeaf: boolean;
   raisedBorder: boolean;
+  hook: boolean;
+  backCover: BackCover;
+  // Harga tambahan yang sudah termasuk di price, untuk rincian invoice.
+  addOnPrices: Record<AddOnKey, number | null>;
   materialId: number | null;
   styleId: number | null;
   price: number | null;
@@ -159,6 +176,9 @@ function emptyRow(): ItemRow {
     customWidth: null,
     goldLeaf: false,
     raisedBorder: false,
+    hook: false,
+    backCover: "flannel",
+    addOnPrices: { goldLeaf: null, raisedBorder: null, backCover: null },
     materialId: null,
     styleId: null,
     price: null,
@@ -193,13 +213,30 @@ function quoteOf(row: ItemRow) {
   return size ? quoteStandard(size) : null;
 }
 
+// Harga tambahan yang dipilih menurut Master Data saat ini.
+function currentAddOnPrices(row: ItemRow): ItemRow["addOnPrices"] {
+  const quote = quoteOf(row);
+  return {
+    goldLeaf: row.goldLeaf ? quote?.goldLeaf ?? null : null,
+    raisedBorder: row.raisedBorder ? quote?.raisedBorder ?? null : null,
+    backCover: row.backCover === "motif" ? quote?.backMotif ?? null : null,
+  };
+}
+
+function useAutoPrice(row: ItemRow) {
+  row.price = autoPrice(row);
+  row.addOnPrices = currentAddOnPrices(row);
+}
+
 function autoPrice(row: ItemRow): number | null {
   const quote = quoteOf(row);
   if (!quote) return null;
   return (
     quote.base +
-    (row.goldLeaf ? quote.goldLeaf ?? 0 : 0) +
-    (row.raisedBorder ? quote.raisedBorder ?? 0 : 0)
+    Object.values(currentAddOnPrices(row)).reduce<number>(
+      (sum, price) => sum + (price ?? 0),
+      0
+    )
   );
 }
 
@@ -211,19 +248,24 @@ function changeSize(row: ItemRow, change: Partial<ItemRow>) {
   if (quote || row.sizeId !== CUSTOM) {
     if (quote?.goldLeaf == null) row.goldLeaf = false;
     if (quote?.raisedBorder == null) row.raisedBorder = false;
+    if (quote?.backMotif == null && row.backCover === "motif")
+      row.backCover = "plain";
   }
-  row.price = autoPrice(row);
+  useAutoPrice(row);
 }
 
 // Harga yang sudah diubah manual tetap dipakai, hanya ditambah atau dikurangi
 // sebesar harga tambahannya.
-function changeAddOn(row: ItemRow, change: Partial<ItemRow>) {
-  const before = autoPrice(row);
+function changeAddOn(row: ItemRow, key: AddOnKey, change: Partial<ItemRow>) {
+  // Yang dikurangi adalah harga saat pesanan disimpan, bukan harga terbaru.
+  const before = row.addOnPrices[key] ?? currentAddOnPrices(row)[key] ?? 0;
   Object.assign(row, change);
-  const after = autoPrice(row);
-  if (before === null || after === null) return;
+  row.addOnPrices[key] = currentAddOnPrices(row)[key];
+  const after = row.addOnPrices[key] ?? 0;
   row.price =
-    row.price === null ? after : Math.max(row.price + after - before, 0);
+    row.price === null
+      ? autoPrice(row)
+      : Math.max(row.price + after - before, 0);
 }
 
 function readNumber(event: Event) {
@@ -385,6 +427,9 @@ async function handleSubmit() {
   }
 
   isSubmitting.value = true;
+  // Melengkapi rincian pesanan lama yang harganya masih sama dengan daftar.
+  for (const row of itemRows.value)
+    if (row.price === autoPrice(row)) row.addOnPrices = currentAddOnPrices(row);
   try {
     const payload = {
       client_id: clientId.value,
@@ -394,12 +439,18 @@ async function handleSubmit() {
       discount_type: discountType.value || undefined,
       discount_value: discountType.value ? discountValue.value || 0 : 0,
       items: itemRows.value.map((row) => ({
+        id: row.id,
         saint_id: row.saintId,
         size_id: row.sizeId === CUSTOM ? null : row.sizeId,
         custom_length: row.sizeId === CUSTOM ? row.customLength : 0,
         custom_width: row.sizeId === CUSTOM ? row.customWidth : 0,
         gold_leaf: row.goldLeaf,
         raised_border: row.raisedBorder,
+        hook: row.hook,
+        back_cover: row.backCover,
+        gold_leaf_price: row.addOnPrices.goldLeaf,
+        raised_border_price: row.addOnPrices.raisedBorder,
+        back_motif_price: row.addOnPrices.backCover,
         material_id: row.materialId,
         style_id: row.styleId,
         price: row.price,
@@ -626,7 +677,7 @@ const totalPrice = computed(() =>
                     type="checkbox"
                     :checked="row[addOn.key]"
                     :disabled="addOn.price == null"
-                    @change="changeAddOn(row, { [addOn.key]: isChecked($event) })"
+                    @change="changeAddOn(row, addOn.key, { [addOn.key]: isChecked($event) })"
                     class="accent-[#7A1F2B]" />
                   {{ addOn.label }}
                   <span class="text-xs text-[#8A7A5C]">
@@ -647,7 +698,7 @@ const totalPrice = computed(() =>
                     Harga diubah manual.
                     <button
                       type="button"
-                      @click="row.price = autoPrice(row)"
+                      @click="useAutoPrice(row)"
                       class="font-medium text-[#7A1F2B] hover:underline">
                       Pakai harga otomatis {{ formatRupiah(autoPrice(row)!) }}
                     </button>
@@ -656,6 +707,45 @@ const totalPrice = computed(() =>
                 <span v-else-if="row.sizeId !== CUSTOM" class="text-xs text-[#8A7A5C]">
                   Ukuran ini belum punya harga di Master Data, isi harga manual.
                 </span>
+              </div>
+              <div
+                class="col-span-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#3A2E1F]">
+                <label class="flex items-center gap-2">
+                  Sisi belakang
+                  <select
+                    :value="row.backCover"
+                    @change="
+                      changeAddOn(row, 'backCover', {
+                        backCover: ($event.target as HTMLSelectElement)
+                          .value as BackCover,
+                      })
+                    "
+                    class="px-3 py-2 border border-[#D9CBB0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
+                    <option v-if="row.backCover === ''" value="">
+                      Belum dipilih
+                    </option>
+                    <option value="flannel">Kain flanel (gratis)</option>
+                    <option value="plain">Cat polos (gratis)</option>
+                    <option
+                      value="motif"
+                      :disabled="quoteOf(row)?.backMotif == null">
+                      Motif
+                      {{
+                        quoteOf(row)?.backMotif == null
+                          ? "(pilih ukuran dulu)"
+                          : `(+ ${formatRupiah(quoteOf(row)!.backMotif!)})`
+                      }}
+                    </option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input
+                    v-model="row.hook"
+                    type="checkbox"
+                    class="accent-[#7A1F2B]" />
+                  Pakai pengait
+                  <span class="text-xs text-[#8A7A5C]">gratis</span>
+                </label>
               </div>
               <div class="col-span-12">
                 <InputText
@@ -674,7 +764,8 @@ const totalPrice = computed(() =>
                         Komponen Bahan
                       </p>
                       <p class="text-xs text-[#8A7A5C] mt-1">
-                        Bahan yang digunakan untuk item ini
+                        Untuk kayu dan bahan lain. Linen, flanel, pengait, dan
+                        gold leaf tercatat sendiri dari papan kerja.
                       </p>
                     </div>
                     <button

@@ -79,12 +79,15 @@ func (r *productRepository) Update(
 		Model(&entity.MasterProduct{}).
 		Where("id = ?", product.ID).
 		Updates(map[string]interface{}{
-			"name":        product.Name,
-			"unit":        product.Unit,
-			"description": product.Description,
-			"is_active":   product.IsActive,
-			"is_stocked":  product.IsStocked,
-			"min_stock":   product.MinStock,
+			"name":         product.Name,
+			"unit":         product.Unit,
+			"description":  product.Description,
+			"is_active":    product.IsActive,
+			"is_stocked":   product.IsStocked,
+			"min_stock":    product.MinStock,
+			"stock_role":   product.StockRole,
+			"fabric_width": product.FabricWidth,
+			"pack_size":    product.PackSize,
 		}).Error
 }
 
@@ -101,7 +104,8 @@ func (r *productRepository) IsUsedInStock(id uint) (bool, error) {
 
 	err := r.db.Raw(`
 		SELECT EXISTS (SELECT 1 FROM stock_movements WHERE product_id = @id)
-			OR EXISTS (SELECT 1 FROM material_component_variants WHERE product_id = @id)`,
+			OR EXISTS (SELECT 1 FROM material_component_variants WHERE product_id = @id)
+			OR EXISTS (SELECT 1 FROM commission_item_usages WHERE product_id = @id)`,
 		map[string]interface{}{"id": id}).Scan(&used).Error
 
 	return used, err
@@ -111,7 +115,9 @@ func (r *productRepository) IsUsed(id uint) (bool, error) {
 	var ordered bool
 
 	if err := r.db.Raw(
-		"SELECT EXISTS (SELECT 1 FROM purchase_order_items WHERE product_id = ?)", id,
+		`SELECT EXISTS (SELECT 1 FROM purchase_order_items WHERE product_id = @id)
+			OR EXISTS (SELECT 1 FROM purchase_requests WHERE product_id = @id)`,
+		map[string]interface{}{"id": id},
 	).Scan(&ordered).Error; err != nil || ordered {
 		return ordered, err
 	}

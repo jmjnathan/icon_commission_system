@@ -33,6 +33,22 @@ type CommissionItem struct {
 	GoldLeaf     bool `gorm:"not null;default:false" json:"gold_leaf"`
 	RaisedBorder bool `gorm:"not null;default:false" json:"raised_border"`
 
+	Hook bool `gorm:"not null;default:false" json:"hook"` // pengait gantungan
+
+	// "flannel", "plain" (cat polos), atau "motif"; kosong untuk pesanan lama.
+	// Biaya motif sudah termasuk di Price.
+	BackCover string `gorm:"not null;default:''" json:"back_cover"`
+
+	// Bagian dari Price saat pesanan disimpan, untuk rincian invoice. NULL
+	// berarti tidak dipilih, atau pesanan dari sebelum rinciannya dicatat.
+	GoldLeafPrice     *float64 `json:"gold_leaf_price"`
+	RaisedBorderPrice *float64 `json:"raised_border_price"`
+	BackMotifPrice    *float64 `json:"back_motif_price"`
+
+	// Hanya kartu yang sudah pernah digeser di papan kerja.
+	Steps  []CommissionItemStep  `json:"steps" gorm:"foreignKey:CommissionItemID;constraint:-"`
+	Usages []CommissionItemUsage `json:"usages" gorm:"foreignKey:CommissionItemID;constraint:-"`
+
 	// constraint:- supaya AutoMigrate tidak gagal di database lama yang
 	// mungkin punya bahan yatim dari item yang sudah terhapus.
 	Materials []CommissionItemMaterial `json:"materials" gorm:"foreignKey:CommissionItemID;constraint:-"`

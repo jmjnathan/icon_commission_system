@@ -56,9 +56,18 @@ func JWTAuthMiddleware(users repository.AdminRepository) gin.HandlerFunc {
 
 // RequireAdmin menolak semua akun selain admin.
 func RequireAdmin() gin.HandlerFunc {
+	return requireRole(entity.RoleAdmin, "Hanya admin yang boleh membuka bagian ini")
+}
+
+// RequirePainter menolak semua akun selain pelukis.
+func RequirePainter() gin.HandlerFunc {
+	return requireRole(entity.RolePainter, "Hanya pelukis yang boleh mengubah bagian ini")
+}
+
+func requireRole(role, message string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.GetString("role") != entity.RoleAdmin {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Hanya admin yang boleh membuka bagian ini"})
+		if c.GetString("role") != role {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": message})
 			return
 		}
 		c.Next()

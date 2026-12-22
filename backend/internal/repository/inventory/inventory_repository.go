@@ -20,6 +20,7 @@ type InventoryRepository interface {
 	FindStock() ([]dto.StockResponse, error)
 	FindMovements(productID int) ([]entity.StockMovement, error)
 	Adjust(productID int, actual float64, note, username string) error
+	Use(productID int, quantity float64, note, username string) error
 }
 
 type inventoryRepository struct {
@@ -34,7 +35,9 @@ func (r *inventoryRepository) FindStock() ([]dto.StockResponse, error) {
 	stocks := []dto.StockResponse{}
 
 	err := r.db.Raw(`
-		SELECT p.id AS product_id, p.name, p.unit,
+		SELECT p.id AS product_id, p.name, p.stock_role,
+			p.unit AS purchase_unit, p.pack_size, p.is_active,
+			CASE WHEN p.stock_role = 'gold_leaf' THEN 'lembar' ELSE p.unit END AS unit,
 			COALESCE(p.min_stock, 0) AS min_stock,
 			COALESCE(SUM(m.quantity), 0) AS stock
 		FROM master_products p
@@ -83,6 +86,55 @@ func (r *inventoryRepository) Adjust(productID int, actual float64, note, userna
 	})
 }
 
+// Use mencatat bahan habis pakai yang diambil pelukis dari gudang.
+func (r *inventoryRepository) Use(productID int, quantity float64, note, username string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		product, stock, err := lockProduct(tx, productID)
+		if err != nil {
+			return err
+		}
+		if product.StockRole != productEntity.RoleConsumable || !product.IsActive {
+			return fmt.Errorf("%s tidak dikurangi manual oleh pelukis", product.Name)
+		}
+
+		quantity = round(quantity)
+		if quantity < epsilon {
+			return errors.New("jumlah terlalu kecil")
+		}
+		if quantity > stock+epsilon {
+			return fmt.Errorf("stok %s tinggal %g %s", product.Name, stock, product.StockUnit())
+		}
+
+		return tx.Create(&entity.StockMovement{
+			ProductID:       productID,
+			Type:            entity.TypeConsumption,
+			Quantity:        -quantity,
+			Note:            note,
+			CreatedUsername: username,
+		}).Error
+	})
+}
+
+type ProductStock struct {
+	productEntity.MasterProduct
+	Stock float64
+}
+
+// FindProductsByRole berisi barang aktif dengan kegunaan tertentu dan stoknya.
+func FindProductsByRole(tx *gorm.DB, role string) ([]ProductStock, error) {
+	var products []ProductStock
+
+	err := tx.Raw(`
+		SELECT p.*, COALESCE((
+			SELECT SUM(m.quantity) FROM stock_movements m WHERE m.product_id = p.id
+		), 0) AS stock
+		FROM master_products p
+		WHERE p.stock_role = ? AND p.is_active AND p.is_stocked
+		ORDER BY p.id`, role).Scan(&products).Error
+
+	return products, err
+}
+
 func round(value float64) float64 {
 	return math.Round(value*1e6) / 1e6
 }
@@ -126,7 +178,13 @@ func SyncCommissionUsage(tx *gorm.DB, commissionID uint, consuming bool, usernam
 			FROM commission_item_materials m
 			JOIN commission_items i ON i.id = m.commission_item_id
 			WHERE i.commission_id = ? AND m.product_id IS NOT NULL
-			GROUP BY m.product_id`, commissionID).Scan(&needed).Error; err != nil {
+			GROUP BY m.product_id
+			UNION ALL
+			SELECT u.product_id, SUM(u.quantity)
+			FROM commission_item_usages u
+			JOIN commission_items i ON i.id = u.commission_item_id
+			WHERE i.commission_id = ?
+			GROUP BY u.product_id`, commissionID, commissionID).Scan(&needed).Error; err != nil {
 			return err
 		}
 
@@ -174,7 +232,7 @@ func SyncCommissionUsage(tx *gorm.DB, commissionID uint, consuming bool, usernam
 			if quantity > stock+epsilon {
 				return fmt.Errorf(
 					"stok %s tidak cukup: butuh %g, tersedia %g %s",
-					product.Name, quantity, stock, product.Unit,
+					product.Name, quantity, stock, product.StockUnit(),
 				)
 			}
 		}

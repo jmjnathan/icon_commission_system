@@ -33,6 +33,9 @@ func validateAddOns(size *master.MasterSize, item dto.CommissionItemRequest) err
 	if item.RaisedBorder && size.RaisedBorderPrice == nil {
 		return errors.New("raised border tidak tersedia untuk ukuran " + size.Name)
 	}
+	if item.BackCover == backCoverMotif && size.BackMotifPrice == nil {
+		return errors.New("motif belakang tidak tersedia untuk ukuran " + size.Name)
+	}
 	return nil
 }
 

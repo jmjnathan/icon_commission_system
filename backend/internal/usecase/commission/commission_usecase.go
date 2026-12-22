@@ -59,6 +59,14 @@ type CommissionUsecase interface {
 	Update(id uint, req dto.CommissionRequest, username string) (*entity.Commission, error)
 	UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error)
 	Delete(id uint) error
+	MoveStep(itemID uint, step, status, username string) error
+	AddGoldLeaf(itemID uint, req dto.GoldLeafRequest, username string) error
+	DeleteGoldLeaf(itemID, usageID uint, username string) error
+	RequestRevision(token string, req dto.RevisionRequest) error
+	ApproveItem(token string, itemID uint) error
+	CompleteRevision(id, revisionID uint, username string) error
+	SetRevisionFee(id, revisionID uint, fee float64, username string) (*entity.Commission, error)
+	DeleteRevision(id, revisionID uint, username string) (*entity.Commission, error)
 	AddPayment(commissionID uint, req dto.CommissionPaymentRequest, username string) (*entity.Commission, error)
 	DeletePayment(commissionID, paymentID uint, username string) (*entity.Commission, error)
 }
@@ -108,6 +116,13 @@ func newMaterial(
 	}, nil
 }
 
+func priceIf(chosen bool, price *float64) *float64 {
+	if !chosen {
+		return nil
+	}
+	return price
+}
+
 // buildItems memakai harga lama untuk bahan yang sudah ada di existing.
 func (u *commissionUsecase) buildItems(
 	reqItems []dto.CommissionItemRequest,
@@ -153,6 +168,7 @@ func (u *commissionUsecase) buildItems(
 		}
 
 		items = append(items, entity.CommissionItem{
+			ID:         i.ID,
 			SaintID:    i.SaintID,
 			SizeID:     i.SizeID,
 			MaterialID: i.MaterialID,
@@ -165,6 +181,12 @@ func (u *commissionUsecase) buildItems(
 			CustomWidth:  i.CustomWidth,
 			GoldLeaf:     i.GoldLeaf,
 			RaisedBorder: i.RaisedBorder,
+			Hook:         i.Hook,
+			BackCover:    i.BackCover,
+
+			GoldLeafPrice:     priceIf(i.GoldLeaf, i.GoldLeafPrice),
+			RaisedBorderPrice: priceIf(i.RaisedBorder, i.RaisedBorderPrice),
+			BackMotifPrice:    priceIf(i.BackCover == backCoverMotif, i.BackMotifPrice),
 		})
 		subtotal += i.Price
 	}
@@ -187,6 +209,25 @@ func calculateTotalPrice(subtotal float64, discountType string, discountValue fl
 
 	// Dibulatkan ke rupiah supaya tagihan bisa dilunasi pas.
 	return math.Round(max(subtotal-discount, 0)), nil
+}
+
+// applyTotal menghitung ulang total tagihan dan status lunasnya. Payments harus
+// sudah dimuat.
+func applyTotal(commission *entity.Commission) error {
+	discounted, err := calculateTotalPrice(commission.Subtotal, commission.DiscountType, commission.DiscountValue)
+	if err != nil {
+		return err
+	}
+
+	total := discounted + commission.RevisionFee
+	paid := sumPayments(commission.Payments)
+	if total < paid {
+		return fmt.Errorf("total baru lebih kecil dari yang sudah dibayar (Rp %.0f)", paid)
+	}
+
+	commission.TotalPrice = total
+	commission.PaymentStatus = paymentStatus(total, paid)
+	return nil
 }
 
 func sumPayments(payments []entity.CommissionPayment) float64 {
@@ -233,6 +274,9 @@ func (u *commissionUsecase) Create(req dto.CommissionRequest, username string) (
 	items, subtotal, err := u.buildItems(req.Items, nil, username)
 	if err != nil {
 		return nil, err
+	}
+	for i := range items {
+		items[i].ID = 0
 	}
 
 	totalPrice, err := calculateTotalPrice(subtotal, req.DiscountType, req.DiscountValue)
@@ -331,29 +375,27 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 			return err
 		}
 
-		totalPrice, err := calculateTotalPrice(subtotal, req.DiscountType, req.DiscountValue)
-		if err != nil {
-			return err
-		}
-
-		paid := sumPayments(commission.Payments)
-		if totalPrice < paid {
-			return fmt.Errorf("total baru lebih kecil dari yang sudah dibayar (Rp %.0f)", paid)
-		}
-
 		commission.ClientID = req.ClientID
 		commission.Deadline = deadline
 		commission.Notes = req.Notes
 		commission.Subtotal = subtotal
 		commission.DiscountType = req.DiscountType
 		commission.DiscountValue = req.DiscountValue
-		commission.TotalPrice = totalPrice
-		commission.PaymentStatus = paymentStatus(totalPrice, paid)
 		commission.UpdatedUsername = username
+
+		if err := applyTotal(commission); err != nil {
+			return err
+		}
 
 		if err := tx.SaveHeader(commission); err != nil {
 			return err
 		}
+
+		previous, err := tx.FindItems(id)
+		if err != nil {
+			return err
+		}
+		finishedOnBoard := commission.Status == statusCompleted && orderStatusOf(previous) == statusCompleted
 
 		if err := tx.ReplaceItems(id, items); err != nil {
 			return err
@@ -362,6 +404,23 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 		if req.PhotoUrls != nil {
 			if err := tx.ReplacePhotos(id, buildPhotos(req.PhotoUrls)); err != nil {
 				return err
+			}
+		}
+
+		if err := refreshUsages(tx, id, username); err != nil {
+			return err
+		}
+
+		// Ikon atau pilihan baru menambah kartu yang belum dikerjakan.
+		if finishedOnBoard {
+			current, err := tx.FindItems(id)
+			if err != nil {
+				return err
+			}
+			if commission.Status = orderStatusOf(current); commission.Status != statusCompleted {
+				if err := tx.SaveHeader(commission); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -396,6 +455,13 @@ func (u *commissionUsecase) UpdateStatus(id uint, req dto.CommissionStatusReques
 
 		if err := tx.SaveHeader(commission); err != nil {
 			return err
+		}
+
+		// Kartu Dikirim dibuka lagi supaya pesanannya muncul di papan kerja.
+		if previous == statusDelivered {
+			if err := tx.ReopenShipping(id, stepShipped); err != nil {
+				return err
+			}
 		}
 
 		// Bahan yang sudah terlanjur terpakai tetap tercatat keluar.
@@ -441,12 +507,26 @@ func (u *commissionUsecase) AddProgress(
 	req dto.CommissionProgressRequest,
 	username string,
 ) (*entity.CommissionProgress, error) {
+	if !isProgressStage(req.Stage) {
+		return nil, errors.New("tahap pengerjaan tidak dikenal")
+	}
+	if req.ItemID != nil {
+		item, err := u.repo.FindItem(*req.ItemID)
+		if err != nil {
+			return nil, err
+		}
+		if item.CommissionID != id {
+			return nil, gorm.ErrRecordNotFound
+		}
+	}
+
 	progress := &entity.CommissionProgress{
-		CommissionID:    id,
-		Stage:           req.Stage,
-		FileURL:         req.FileURL,
-		Note:            req.Note,
-		CreatedUsername: username,
+		CommissionID:     id,
+		CommissionItemID: req.ItemID,
+		Stage:            req.Stage,
+		FileURL:          req.FileURL,
+		Note:             req.Note,
+		CreatedUsername:  username,
 	}
 
 	err := u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {

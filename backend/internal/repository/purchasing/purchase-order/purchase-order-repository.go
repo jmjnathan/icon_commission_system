@@ -20,7 +20,7 @@ type PurchaseOrderRepository interface {
 	FindPaidIDs() (map[int]bool, error)
 	FindReceipts() ([]entity.GoodsReceipt, error)
 
-	Create(po *entity.PurchaseOrder, items []entity.PurchaseOrderItem) error
+	Create(po *entity.PurchaseOrder, items []entity.PurchaseOrderItem, requestIDs []uint) error
 	Mutate(id uint, fn func(tx PurchaseOrderTx, po *entity.PurchaseOrder) error) error
 }
 
@@ -37,6 +37,7 @@ type PurchaseOrderTx interface {
 	CreateReceipt(receipt *entity.GoodsReceipt) error
 	CreateCashOut(cashOut *cashoutEntity.CashOut) error
 	Delete(purchaseOrderID int) error
+	ReleaseRequests(purchaseOrderID int) error
 }
 
 type purchaseOrderRepository struct {
@@ -158,13 +159,18 @@ func (r *purchaseOrderRepository) FindReceipts() ([]entity.GoodsReceipt, error) 
 func (r *purchaseOrderRepository) Create(
 	po *entity.PurchaseOrder,
 	items []entity.PurchaseOrderItem,
+	requestIDs []uint,
 ) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(po).Error; err != nil {
 			return err
 		}
 
-		return createItems(tx, po.ID, items)
+		if err := createItems(tx, po.ID, items); err != nil {
+			return err
+		}
+
+		return attachRequests(tx, po.ID, items, requestIDs)
 	})
 }
 
@@ -217,7 +223,16 @@ func (t *purchaseOrderTx) ReplaceItems(purchaseOrderID int, items []entity.Purch
 		return err
 	}
 
-	return createItems(t.db, purchaseOrderID, items)
+	if err := createItems(t.db, purchaseOrderID, items); err != nil {
+		return err
+	}
+
+	return releaseRequests(t.db, purchaseOrderID, items)
+}
+
+// ReleaseRequests mengembalikan semua permintaan di PO ini ke daftar tunggu.
+func (t *purchaseOrderTx) ReleaseRequests(purchaseOrderID int) error {
+	return releaseRequests(t.db, purchaseOrderID, nil)
 }
 
 // CreateReceipt menyimpan penerimaan sekaligus menambah stoknya.
@@ -238,7 +253,7 @@ func (t *purchaseOrderTx) CreateReceipt(receipt *entity.GoodsReceipt) error {
 		movements = append(movements, inventoryEntity.StockMovement{
 			ProductID:       item.ProductID,
 			Type:            inventoryEntity.TypeReceive,
-			Quantity:        item.Quantity,
+			Quantity:        item.Quantity * item.PackSize,
 			GoodsReceiptID:  &receipt.ID,
 			Note:            receipt.DocumentNo,
 			CreatedUsername: receipt.CreatedUsername,
@@ -253,6 +268,10 @@ func (t *purchaseOrderTx) CreateCashOut(cashOut *cashoutEntity.CashOut) error {
 }
 
 func (t *purchaseOrderTx) Delete(purchaseOrderID int) error {
+	if err := t.ReleaseRequests(purchaseOrderID); err != nil {
+		return err
+	}
+
 	if err := t.db.
 		Where("purchase_order_id = ?", purchaseOrderID).
 		Delete(&entity.PurchaseOrderItem{}).Error; err != nil {

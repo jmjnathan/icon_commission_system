@@ -12,6 +12,8 @@ func RegisterCommissionRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler)
 	rg.PATCH("/commissions/:id/shipping", h.UpdateShipping)
 	rg.POST("/commissions/:id/share", h.Share)
 	rg.DELETE("/commissions/:id/share", h.Unshare)
+	rg.PATCH("/commissions/:id/revisions/:revisionId", h.SetRevisionFee)
+	rg.DELETE("/commissions/:id/revisions/:revisionId", h.DeleteRevision)
 	rg.POST("/commissions/create", h.Create)
 	rg.PUT("/commissions/edit/:id", h.Update)
 	rg.PATCH("/commissions/edit/:id/status", h.UpdateStatus)
@@ -23,6 +25,8 @@ func RegisterCommissionRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler)
 // RegisterPublicRoutes berisi rute yang dibuka client tanpa login.
 func RegisterPublicRoutes(router *gin.Engine, h *handler.CommissionHandler) {
 	router.GET("/public/tracking/:token", h.GetPublicTracking)
+	router.POST("/public/tracking/:token/revisions", h.RequestRevision)
+	router.POST("/public/tracking/:token/approve", h.ApproveItem)
 }
 
 // RegisterSharedRoutes berisi rute yang boleh dipakai pelukis dan admin.
@@ -31,4 +35,13 @@ func RegisterSharedRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
 	rg.DELETE("/painter/orders/:id/progress/:progressId", h.DeleteOwnProgress)
 	rg.GET("/commissions/:id/progress", h.GetProgress)
 	rg.POST("/commissions/:id/progress", h.AddProgress)
+}
+
+// RegisterPainterRoutes mengubah papan kerja. Admin hanya memantau lewat
+// GET /painter/orders.
+func RegisterPainterRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
+	rg.PATCH("/painter/items/:itemId/steps/:step", h.MoveStep)
+	rg.POST("/painter/items/:itemId/gold-leaf", h.AddGoldLeaf)
+	rg.DELETE("/painter/items/:itemId/gold-leaf/:usageId", h.DeleteGoldLeaf)
+	rg.POST("/painter/orders/:id/revisions/:revisionId/done", h.CompleteRevision)
 }

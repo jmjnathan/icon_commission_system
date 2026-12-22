@@ -63,6 +63,7 @@ const columns: Column[] = [
   { key: "base_price", label: "Harga Dasar", align: "right" },
   { key: "gold_leaf_price", label: "+ Gold Leaf", align: "right" },
   { key: "raised_border_price", label: "+ Raised Border", align: "right" },
+  { key: "back_motif_price", label: "+ Motif Belakang", align: "right" },
   { key: "status", label: "Status" },
 ];
 
@@ -82,6 +83,7 @@ const status = ref("Active");
 const basePrice = ref<number | "">("");
 const goldLeafPrice = ref<number | "">("");
 const raisedBorderPrice = ref<number | "">("");
+const backMotifPrice = ref<number | "">("");
 const isSubmitting = ref(false);
 const formError = ref("");
 
@@ -96,6 +98,7 @@ function resetForm() {
   size.value = "";
   status.value = "Active";
   basePrice.value = goldLeafPrice.value = raisedBorderPrice.value = "";
+  backMotifPrice.value = "";
   formError.value = "";
 }
 
@@ -113,6 +116,7 @@ function openEditModal(item: MasterSize) {
   basePrice.value = item.base_price || "";
   goldLeafPrice.value = item.gold_leaf_price ?? "";
   raisedBorderPrice.value = item.raised_border_price ?? "";
+  backMotifPrice.value = item.back_motif_price ?? "";
   formError.value = "";
   showModal.value = true;
 }
@@ -132,6 +136,7 @@ async function handleAdd() {
     gold_leaf_price: goldLeafPrice.value === "" ? null : goldLeafPrice.value,
     raised_border_price:
       raisedBorderPrice.value === "" ? null : raisedBorderPrice.value,
+    back_motif_price: backMotifPrice.value === "" ? null : backMotifPrice.value,
   };
   try {
     if (isEditMode.value && editingId.value !== null) {
@@ -282,6 +287,13 @@ function buildMenuItems(item: MasterSize) {
               : formatRupiah(item.raised_border_price)
           }}
         </template>
+        <template #back_motif_price="{ item }">
+          {{
+            item.back_motif_price === null
+              ? "-"
+              : formatRupiah(item.back_motif_price)
+          }}
+        </template>
         <template #status="{ item }">
           <span
             class="px-3 rounded-full text-xs font-semibold"
@@ -340,6 +352,15 @@ function buildMenuItems(item: MasterSize) {
             Tambahan Raised Border (Rp)
             <input
               v-model.number="raisedBorderPrice"
+              type="number"
+              min="0"
+              placeholder="Tidak tersedia"
+              class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+          </label>
+          <label>
+            Tambahan Motif Belakang (Rp)
+            <input
+              v-model.number="backMotifPrice"
               type="number"
               min="0"
               placeholder="Tidak tersedia"

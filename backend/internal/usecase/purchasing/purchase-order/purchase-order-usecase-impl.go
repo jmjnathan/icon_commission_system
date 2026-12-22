@@ -149,6 +149,8 @@ func (u *purchaseOrderUsecase) GetItems(
 
 				Unit:             products[item.ProductID].Unit,
 				IsStocked:        products[item.ProductID].IsStocked,
+				PackSize:         products[item.ProductID].PackSize,
+				StockUnit:        products[item.ProductID].StockUnit(),
 				ReceivedQuantity: received[item.ID],
 			},
 		)
@@ -244,7 +246,7 @@ func (u *purchaseOrderUsecase) Create(
 		)
 	}
 
-	err = u.repository.Create(po, items)
+	err = u.repository.Create(po, items, req.RequestIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -563,6 +565,7 @@ func (u *purchaseOrderUsecase) Receive(
 				ProductID:           item.ProductID,
 				ProductName:         item.ProductName,
 				Quantity:            line.Quantity,
+				PackSize:            products[item.ProductID].PackSize,
 			})
 		}
 
@@ -628,6 +631,10 @@ func (u *purchaseOrderUsecase) Cancel(ctx context.Context, id int) error {
 		}
 		if paid {
 			return errors.New("hapus dulu pembayarannya di Arus Kas Keluar sebelum membatalkan")
+		}
+
+		if err := tx.ReleaseRequests(po.ID); err != nil {
+			return err
 		}
 
 		po.Status = entity.StatusCancelled

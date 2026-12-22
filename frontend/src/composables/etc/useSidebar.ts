@@ -38,10 +38,5 @@ export function useSidebar() {
       : [...closedGroups.value, label];
   }
 
-  // Saat sidebar mengecil judul grup tidak tampil, jadi semua ikon dimunculkan.
-  function isGroupOpen(label: string) {
-    return isCollapsed.value || !closedGroups.value.includes(label);
-  }
-
-  return { isCollapsed, scrollTop, toggleSidebar, toggleGroup, isGroupOpen };
+  return { isCollapsed, closedGroups, scrollTop, toggleSidebar, toggleGroup };
 }

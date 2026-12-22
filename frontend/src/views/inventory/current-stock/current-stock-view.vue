@@ -121,6 +121,7 @@ const typeLabel: Record<StockMovement["type"], string> = {
   usage: "Dipakai pesanan",
   return: "Dikembalikan pesanan",
   adjustment: "Penyesuaian",
+  consumption: "Dipakai pelukis",
 };
 
 async function openHistory(item: StockItem) {
@@ -147,8 +148,9 @@ function movementNote(m: StockMovement) {
     <div class="bg-white border border-[#E5D9BF] rounded-xl p-6 mb-6">
       <h1 class="text-xl font-semibold text-[#3A2E1F]">Stok Gudang</h1>
       <p class="text-sm text-[#8A7A5C] mt-1 mb-6">
-        Stok bertambah dari Penerimaan Barang dan berkurang saat pesanan mulai
-        dikerjakan.
+        Stok bertambah dari Penerimaan Barang. Kayu berkurang saat pesanan mulai
+        dikerjakan; kain, pengait, dan gold leaf dari papan kerja; kuas, cat, dan
+        sejenisnya dikurangi pelukis.
       </p>
 
       <div

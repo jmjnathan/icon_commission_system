@@ -6,6 +6,9 @@ type CreatePurchaseOrderRequest struct {
 	OrderDate  string                           `json:"order_date" validate:"required"`
 	Remark     *string                          `json:"remark"`
 	Items      []CreatePurchaseOrderItemRequest `json:"items" validate:"required,min=1"`
+
+	// Permintaan pelukis yang dipenuhi dokumen ini.
+	RequestIDs []uint `json:"request_ids"`
 }
 
 type UpdatePurchaseOrderRequest struct {

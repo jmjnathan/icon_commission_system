@@ -7,6 +7,9 @@ const (
 	TypeUsage      = "usage"
 	TypeReturn     = "return"
 	TypeAdjustment = "adjustment"
+
+	// Bahan habis pakai yang dikurangi manual oleh pelukis.
+	TypeConsumption = "consumption"
 )
 
 // StockMovement adalah catatan keluar-masuk barang. Stok sebuah produk selalu

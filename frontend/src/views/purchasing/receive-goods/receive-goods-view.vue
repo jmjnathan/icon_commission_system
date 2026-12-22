@@ -228,6 +228,12 @@ async function submitReceive() {
             <p class="text-xs text-[#8A7A5C]">
               Belum diterima: {{ formatQuantity(line.remaining) }}
               {{ line.item.unit }}
+              <template
+                v-if="line.item.pack_size > 1 && Number(line.quantity) > 0">
+                · masuk stok
+                {{ formatQuantity(Number(line.quantity) * line.item.pack_size) }}
+                {{ line.item.stock_unit }}
+              </template>
             </p>
           </div>
           <input

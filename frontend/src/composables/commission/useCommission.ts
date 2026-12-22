@@ -15,6 +15,13 @@ export interface CommissionItem {
   custom_width: number;
   gold_leaf: boolean;
   raised_border: boolean;
+  hook: boolean;
+  back_cover: string;
+  // null: tidak dipilih, atau pesanan lama yang rinciannya belum dicatat.
+  gold_leaf_price: number | null;
+  raised_border_price: number | null;
+  back_motif_price: number | null;
+  steps?: { step: string; status: string }[];
   material_id: number;
   style_id: number;
   materials?: CommissionMaterial[];
@@ -36,6 +43,16 @@ export interface CommissionMaterial {
     thickness: number;
     material_component?: { name: string };
   };
+}
+
+export interface CommissionRevision {
+  id: number;
+  commission_item_id: number;
+  comment: string;
+  paid: boolean;
+  fee: number | null; // null pada revisi berbayar berarti belum ditentukan
+  done_at: string | null;
+  created_at: string;
 }
 
 export interface CommissionPhoto {
@@ -70,11 +87,13 @@ export interface Commission {
   subtotal: number;
   discount_type: string;
   discount_value: number;
+  revision_fee: number;
   total_price: number;
   payment_status: string;
   items: CommissionItem[];
   photos?: CommissionPhoto[];
   payments?: CommissionPayment[];
+  revisions?: CommissionRevision[];
   courier: string;
   tracking_number: string;
   shipped_at: string | null;
@@ -165,6 +184,16 @@ export function useCommission() {
     await fetchAll();
   }
 
+  async function setRevisionFee(id: number, revisionId: number, fee: number) {
+    await api.patch(`/commissions/${id}/revisions/${revisionId}`, { fee });
+    await fetchAll();
+  }
+
+  async function removeRevision(id: number, revisionId: number) {
+    await api.delete(`/commissions/${id}/revisions/${revisionId}`);
+    await fetchAll();
+  }
+
   async function removePayment(commissionId: number, paymentId: number) {
     await api.delete(`/commissions/${commissionId}/payments/${paymentId}`);
     await fetchAll();
@@ -186,5 +215,7 @@ export function useCommission() {
     unshare,
     addPayment,
     removePayment,
+    setRevisionFee,
+    removeRevision,
   };
 }
