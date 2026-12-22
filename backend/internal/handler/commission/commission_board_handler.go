@@ -74,6 +74,10 @@ func (h *CommissionHandler) ApproveItem(c *gin.Context) {
 	respondDone(c, h.usecase.ApproveItem(c.Param("token"), req.ItemID))
 }
 
+func (h *CommissionHandler) StartOrder(c *gin.Context) {
+	respondDone(c, h.usecase.StartOrder(paramID(c, "id"), c.GetString("username")))
+}
+
 func (h *CommissionHandler) CompleteRevision(c *gin.Context) {
 	respondDone(c, h.usecase.CompleteRevision(
 		paramID(c, "id"), paramID(c, "revisionId"), c.GetString("username"),

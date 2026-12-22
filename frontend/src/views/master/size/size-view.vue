@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
+import MoneyInput from "../../../components/input-text/money-input.vue";
 import SidebarAppLayout from "../../../components/layout/sidebar-app-layout.vue";
 import DataTablesComponent from "../../../components/tables/data-tables-component.vue";
 import PaginationComponent from "../../../components/pagination/pagination-component.vue";
@@ -80,10 +81,10 @@ const name = ref("");
 const size = ref("");
 const status = ref("Active");
 // Kotak yang dikosongkan berisi "" (belum ada harga / tidak tersedia).
-const basePrice = ref<number | "">("");
-const goldLeafPrice = ref<number | "">("");
-const raisedBorderPrice = ref<number | "">("");
-const backMotifPrice = ref<number | "">("");
+const basePrice = ref<number | null>(null);
+const goldLeafPrice = ref<number | null>(null);
+const raisedBorderPrice = ref<number | null>(null);
+const backMotifPrice = ref<number | null>(null);
 const isSubmitting = ref(false);
 const formError = ref("");
 
@@ -97,8 +98,8 @@ function resetForm() {
   name.value = "";
   size.value = "";
   status.value = "Active";
-  basePrice.value = goldLeafPrice.value = raisedBorderPrice.value = "";
-  backMotifPrice.value = "";
+  basePrice.value = goldLeafPrice.value = raisedBorderPrice.value = null;
+  backMotifPrice.value = null;
   formError.value = "";
 }
 
@@ -113,10 +114,10 @@ function openEditModal(item: MasterSize) {
   size.value = item.size;
   status.value =
     item.status.toLowerCase() === "active" ? "Active" : "Inactive";
-  basePrice.value = item.base_price || "";
-  goldLeafPrice.value = item.gold_leaf_price ?? "";
-  raisedBorderPrice.value = item.raised_border_price ?? "";
-  backMotifPrice.value = item.back_motif_price ?? "";
+  basePrice.value = item.base_price || null;
+  goldLeafPrice.value = item.gold_leaf_price;
+  raisedBorderPrice.value = item.raised_border_price;
+  backMotifPrice.value = item.back_motif_price;
   formError.value = "";
   showModal.value = true;
 }
@@ -133,10 +134,10 @@ async function handleAdd() {
     name: name.value,
     size: size.value,
     base_price: basePrice.value || 0,
-    gold_leaf_price: goldLeafPrice.value === "" ? null : goldLeafPrice.value,
+    gold_leaf_price: goldLeafPrice.value,
     raised_border_price:
-      raisedBorderPrice.value === "" ? null : raisedBorderPrice.value,
-    back_motif_price: backMotifPrice.value === "" ? null : backMotifPrice.value,
+      raisedBorderPrice.value,
+    back_motif_price: backMotifPrice.value,
   };
   try {
     if (isEditMode.value && editingId.value !== null) {
@@ -331,38 +332,30 @@ function buildMenuItems(item: MasterSize) {
         </div>
         <label class="block text-xs font-medium text-[#6B5D45]">
           Harga Dasar (Rp)
-          <input
-            v-model.number="basePrice"
-            type="number"
-            min="0"
+          <MoneyInput
+            v-model="basePrice"
             class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
         </label>
         <div
           class="grid grid-cols-2 gap-4 text-xs font-medium text-[#6B5D45]">
           <label>
             Tambahan Gold Leaf (Rp)
-            <input
-              v-model.number="goldLeafPrice"
-              type="number"
-              min="0"
+            <MoneyInput
+              v-model="goldLeafPrice"
               placeholder="Tidak tersedia"
               class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </label>
           <label>
             Tambahan Raised Border (Rp)
-            <input
-              v-model.number="raisedBorderPrice"
-              type="number"
-              min="0"
+            <MoneyInput
+              v-model="raisedBorderPrice"
               placeholder="Tidak tersedia"
               class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </label>
           <label>
             Tambahan Motif Belakang (Rp)
-            <input
-              v-model.number="backMotifPrice"
-              type="number"
-              min="0"
+            <MoneyInput
+              v-model="backMotifPrice"
               placeholder="Tidak tersedia"
               class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </label>

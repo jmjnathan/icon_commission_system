@@ -6,7 +6,7 @@ import (
 )
 
 func TestLoginLimiter(t *testing.T) {
-	limiter := &loginLimiter{attempts: map[string]loginAttempts{}}
+	limiter := &loginLimiter{max: maxLoginAttempts, attempts: map[string]loginAttempts{}}
 	now := time.Now()
 
 	for i := range maxLoginAttempts {

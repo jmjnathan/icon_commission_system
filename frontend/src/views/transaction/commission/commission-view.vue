@@ -6,6 +6,7 @@ import { Plus, Trash2, ArrowLeft } from "lucide-vue-next";
 import AppLayout from "../../../components/layout/sidebar-app-layout.vue";
 import SearchableSelect from "../../../components/input-text/serchable-select.vue";
 import InputText from "../../../components/input-text/input-text-component.vue";
+import MoneyInput from "../../../components/input-text/money-input.vue";
 import InputNumber from "../../../components/input-text/input-number-component.vue";
 import PhotoPicker from "../../../components/upload-file/upload-photo.vue";
 import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
@@ -30,11 +31,26 @@ import {
   type MaterialComponentVariant,
 } from "../../../composables/commission/useCommissionMaterial.ts";
 
+import {
+  describeRequestItem,
+  useOrderRequests,
+  type OrderRequestDetail,
+} from "../../../composables/useOrderRequests";
+import { mediaUrl } from "../../../composables/site/useSite";
+
 const route = useRoute();
 const router = useRouter();
 const editId = route.params.id ? Number(route.params.id) : null;
 const CUSTOM = "custom" as const;
-const isLoadingOrder = ref(editId !== null);
+const requestId =
+  editId === null && route.query.permintaan
+    ? Number(route.query.permintaan)
+    : null;
+// Permintaan dari website yang sedang diverifikasi.
+const request = ref<OrderRequestDetail | null>(null);
+const NEW_CLIENT = -1;
+const { getRequest, acceptRequest } = useOrderRequests();
+const isLoadingOrder = ref(editId !== null || requestId !== null);
 const toast = useToast();
 
 // ===== Composables (data master & submit) =====
@@ -59,7 +75,53 @@ onMounted(async () => {
     fetchStyles(),
     fetchSaints(),
   ]);
+  // Setelah daftar ukuran ada, supaya harganya langsung terhitung.
+  if (requestId !== null) await fillFromRequest(requestId);
 });
+
+async function fillFromRequest(id: number) {
+  try {
+    const data = await getRequest(id);
+    if (data.commission) {
+      toast.error("Permintaan ini sudah dibuatkan pesanan");
+      router.replace("/transaction/requests");
+      return;
+    }
+    request.value = data;
+    clientId.value = data.matched_client_id ?? NEW_CLIENT;
+    deadline.value = data.deadline?.slice(0, 10) ?? "";
+    notes.value = data.notes;
+    photoUrls.value = data.photos.map(mediaUrl);
+    itemRows.value = data.items.map((item) => {
+      const row: ItemRow = {
+        ...emptyRow(),
+        saintId:
+          saints.value.find((s) => s.id === item.saint_id)?.id ??
+          saints.value.find((s) => sameName(s.name, item.subject))?.id ??
+          NEW_SAINT,
+        saintName: item.subject,
+        materialId: item.material_id,
+        styleId: item.style_id,
+        goldLeaf: item.gold_leaf,
+        raisedBorder: item.raised_border,
+        hook: item.hook,
+        backCover: item.back_cover || "flannel",
+        notes: item.notes,
+      };
+      if (item.size_id || item.custom_length)
+        changeSize(row, {
+          sizeId: item.size_id ?? CUSTOM,
+          customLength: item.custom_length || null,
+          customWidth: item.custom_width || null,
+        });
+      return row;
+    });
+    isLoadingOrder.value = false;
+  } catch (err) {
+    toast.error(apiError(err, "Gagal memuat permintaan"));
+    router.replace("/transaction/requests");
+  }
+}
 
 onMounted(async () => {
   if (editId === null) return;
@@ -75,6 +137,7 @@ onMounted(async () => {
     itemRows.value = order.items.map((item) => ({
       id: item.id,
       saintId: item.saint_id,
+      saintName: "",
       sizeId: item.size_id ?? CUSTOM,
       customLength: item.custom_length || null,
       customWidth: item.custom_width || null,
@@ -103,14 +166,17 @@ onMounted(async () => {
     isLoadingOrder.value = false;
   } catch (err) {
     toast.error(apiError(err, "Gagal memuat pesanan"));
-    router.replace("/");
+    router.replace("/dashboard");
   }
 });
 
 // ===== Opsi dropdown =====
-const clientOptions = computed(() =>
-  clients.value.map((c) => ({ label: c.name, value: c.id }))
-);
+const clientOptions = computed(() => [
+  ...(request.value
+    ? [{ label: `Client baru: ${request.value.name}`, value: NEW_CLIENT }]
+    : []),
+  ...clients.value.map((c) => ({ label: c.name, value: c.id })),
+]);
 // Ukuran nonaktif hanya tampil kalau masih dipakai item yang sedang diedit.
 const sizeOptions = computed(() => [
   ...sizes.value
@@ -130,9 +196,19 @@ const materialOptions = computed(() =>
 const styleOptions = computed(() =>
   styles.value.map((s) => ({ label: s.name, value: s.id }))
 );
-const saintOptions = computed(() =>
-  saints.value.map((s) => ({ label: s.name, value: s.id }))
-);
+// Tokoh yang belum terdaftar, dibuat bersama pesanan dari permintaan website.
+const NEW_SAINT = -1;
+const saintOptions = computed(() => [
+  ...(request.value
+    ? [{ label: "+ Tokoh baru (tulis namanya)", value: NEW_SAINT }]
+    : []),
+  ...saints.value.map((s) => ({ label: s.name, value: s.id })),
+]);
+
+function sameName(a: string, b: string) {
+  const tidy = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  return tidy(a) === tidy(b);
+}
 
 // ===== Tipe data form =====
 interface ItemMaterialRow {
@@ -152,6 +228,7 @@ type BackCover = "" | "flannel" | "plain" | "motif";
 interface ItemRow {
   id?: number; // terisi untuk item yang sudah tersimpan
   saintId: number | null;
+  saintName: string; // hanya untuk NEW_SAINT
   sizeId: number | typeof CUSTOM | null;
   customLength: number | null;
   customWidth: number | null;
@@ -171,6 +248,7 @@ interface ItemRow {
 function emptyRow(): ItemRow {
   return {
     saintId: null,
+    saintName: "",
     sizeId: null,
     customLength: null,
     customWidth: null,
@@ -394,6 +472,7 @@ function validate(): boolean {
   itemRows.value.forEach((row, i) => {
     if (
       !row.saintId ||
+      (row.saintId === NEW_SAINT && !row.saintName.trim()) ||
       !row.sizeId ||
       !row.materialId ||
       !row.styleId ||
@@ -432,7 +511,7 @@ async function handleSubmit() {
     if (row.price === autoPrice(row)) row.addOnPrices = currentAddOnPrices(row);
   try {
     const payload = {
-      client_id: clientId.value,
+      client_id: clientId.value === NEW_CLIENT ? 0 : clientId.value,
       deadline: deadline.value,
       notes: notes.value,
       photo_urls: photoUrls.value,
@@ -440,7 +519,8 @@ async function handleSubmit() {
       discount_value: discountType.value ? discountValue.value || 0 : 0,
       items: itemRows.value.map((row) => ({
         id: row.id,
-        saint_id: row.saintId,
+        saint_id: row.saintId === NEW_SAINT ? 0 : row.saintId,
+        saint_name: row.saintId === NEW_SAINT ? row.saintName : undefined,
         size_id: row.sizeId === CUSTOM ? null : row.sizeId,
         custom_length: row.sizeId === CUSTOM ? row.customLength : 0,
         custom_width: row.sizeId === CUSTOM ? row.customWidth : 0,
@@ -468,6 +548,13 @@ async function handleSubmit() {
       await update(editId, payload);
       toast.success("Pesanan berhasil diperbarui");
       router.back();
+      return;
+    }
+
+    if (requestId !== null) {
+      await acceptRequest(requestId, payload);
+      toast.success("Pesanan dibuat, tinggal kirim konfirmasinya");
+      router.push(`/transaction/requests?kirim=${requestId}`);
       return;
     }
 
@@ -509,12 +596,45 @@ const totalPrice = computed(() =>
         <ArrowLeft :size="18" />
       </button>
       <h1 class="text-2xl font-semibold text-[#3A2E1F]">
-        {{ editId === null ? "Buat Pemesanan Baru" : `Edit Pesanan #${editId}` }}
+        {{
+          requestId !== null
+            ? `Verifikasi Permintaan #${requestId}`
+            : editId === null
+            ? "Buat Pemesanan Baru"
+            : `Edit Pesanan #${editId}`
+        }}
       </h1>
     </div>
 
     <p v-if="isLoadingOrder" class="text-sm text-[#8A7A5C]">Memuat...</p>
     <form v-else @submit.prevent="handleSubmit" class="space-y-6">
+      <!-- Isian asli client -->
+      <section
+        v-if="request"
+        class="bg-[#FBF8F1] border border-[#C9A24B] rounded-xl p-6 text-sm text-[#3A2E1F]">
+        <h2 class="font-semibold">Isian {{ request.name }} di website</h2>
+        <p class="mt-1 text-[#6B5D45] break-words">
+          {{
+            [request.phone, request.email, request.address, request.city, request.country]
+              .filter(Boolean)
+              .join(" · ")
+          }}
+        </p>
+        <ol class="mt-3 space-y-1">
+          <li v-for="(item, index) in request.items" :key="index" class="break-words">
+            <b>{{ index + 1 }}. {{ item.subject }}</b> ·
+            {{ describeRequestItem(item) }}
+          </li>
+        </ol>
+        <p class="mt-3 text-[#6B5D45]">
+          {{
+            request.matched_client_id
+              ? "Nomornya sama dengan client yang sudah terdaftar, jadi client itu yang dipilih."
+              : "Nomor ini belum terdaftar. Client baru dibuat otomatis saat pesanan disimpan."
+          }}
+        </p>
+      </section>
+
       <!-- Info Umum -->
       <div class="bg-white border border-[#E5D9BF] rounded-xl p-6">
         <h2
@@ -598,6 +718,20 @@ const totalPrice = computed(() =>
                   label="Santo / Santa"
                   placeholder="Pilih santo pelindung"
                   :options="saintOptions" />
+                <label
+                  v-if="row.saintId === NEW_SAINT"
+                  class="block mt-3 text-xs font-medium text-[#6B5D45]">
+                  Nama tokoh baru
+                  <input
+                    v-model="row.saintName"
+                    maxlength="200"
+                    class="mt-1.5 w-full px-4 py-2.5 border border-[#C9A24B] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+                  <span class="block mt-1 font-normal text-[#8A6D1F]">
+                    Belum ada di Master Data. Ditambahkan otomatis saat pesanan
+                    disimpan dan ikut tampil di website, jadi rapikan dulu
+                    ejaannya. Kalau sebenarnya sudah ada, pilih dari daftar.
+                  </span>
+                </label>
               </div>
               <div class="col-span-6">
                 <SearchableSelect
@@ -837,7 +971,12 @@ const totalPrice = computed(() =>
                 <label class="block text-xs font-medium text-[#6B5D45] mb-1.5"
                   >Nilai Diskon</label
                 >
+                <MoneyInput
+                  v-if="discountType === 'fixed'"
+                  v-model="discountValue"
+                  class="w-full px-3 py-2 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
                 <input
+                  v-else
                   v-model.number="discountValue"
                   type="number"
                   min="0"

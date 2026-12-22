@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { groupInput, parseNumber } from "../../utils/number-input";
 
 const props = withDefaults(
   defineProps<{
@@ -50,20 +51,15 @@ watch(
   }
 );
 
-function parseRaw(raw: string): number | null {
-  // Format Indonesia: titik = ribuan, koma = desimal
-  const cleaned = raw.replace(/\./g, "").replace(",", ".");
-  const num = parseFloat(cleaned);
-  return isNaN(num) ? null : num;
-}
-
 function handleInput(e: Event) {
-  const target = e.target as HTMLInputElement;
-  displayValue.value = target.value;
+  displayValue.value = groupInput(
+    e.target as HTMLInputElement,
+    props.maxFractionDigits
+  );
 }
 
 function handleBlur() {
-  const num = parseRaw(displayValue.value);
+  const num = parseNumber(displayValue.value);
   if (num === null) {
     displayValue.value = "";
     emit("update:modelValue", null);

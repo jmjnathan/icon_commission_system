@@ -26,9 +26,12 @@ import {
   SquareKanban,
   Menu,
   ClipboardList,
+  Globe,
+  Inbox,
 } from "lucide-vue-next";
 import ChangePasswordModal from "../modal/change-password-modal.vue";
 import logo from "../../assets/logo.png";
+import { useOrderRequests } from "../../composables/useOrderRequests";
 
 const route = useRoute();
 const showPassword = ref(false);
@@ -37,7 +40,7 @@ const showPassword = ref(false);
 function isActive(path: string) {
   return (
     route.path === path ||
-    (path !== "/" && path !== "/pelukis" && route.path.startsWith(`${path}/`))
+    (path !== "/pelukis" && route.path.startsWith(`${path}/`))
   );
 }
 const { logout } = useAuth();
@@ -78,9 +81,11 @@ onUnmounted(() => {
   window.removeEventListener("keydown", handleEscape);
 });
 
-const navItems = [{ name: "Dashboard", path: "/", icon: LayoutDashboard }];
+const navItems = [{ name: "Dashboard", path: "/dashboard", icon: LayoutDashboard }];
 
+const requestPath = "/transaction/requests";
 const transactionItems = [
+  { name: "Permintaan Pesanan", path: requestPath, icon: Inbox },
   { name: "Pemesanan", path: "/transaction/commissions", icon: Briefcase },
   { name: "Papan Kerja", path: "/transaction/board", icon: SquareKanban },
   {
@@ -165,6 +170,10 @@ const adminGroups = [
   { label: "Gudang", items: inventoryItem },
   { label: "Master Data", items: masterItems },
   {
+    label: "Website",
+    items: [{ name: "Landing Page", path: "/website", icon: Globe }],
+  },
+  {
     label: "Pengaturan",
     items: [{ name: "Pengguna", path: "/setting/users", icon: UsersIcon }],
   },
@@ -172,6 +181,16 @@ const adminGroups = [
 
 const username = localStorage.getItem("username") ?? "";
 const isPainter = localStorage.getItem("role") === "painter";
+
+// Jumlah permintaan baru dari website, diperiksa lagi tiap menit.
+const { newCount, fetchCount } = useOrderRequests();
+let countTimer: number | undefined;
+onMounted(() => {
+  if (isPainter) return;
+  fetchCount();
+  countTimer = window.setInterval(fetchCount, 60_000);
+});
+onUnmounted(() => window.clearInterval(countTimer));
 const navGroups = isPainter ? painterGroups : adminGroups;
 </script>
 
@@ -282,6 +301,13 @@ const navGroups = isPainter ? painterGroups : adminGroups;
                   class="transition-opacity duration-200"
                   :class="{ 'opacity-0': isCollapsed }">
                   {{ item.name }}
+                </span>
+                <span
+                  v-if="item.path === requestPath && newCount > 0"
+                  :title="`${newCount} permintaan baru`"
+                  class="min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full bg-[#C9A24B] text-xs font-semibold text-[#0F1C2E]"
+                  :class="isCollapsed ? 'absolute ml-4 -mt-4 scale-75' : 'ml-auto'">
+                  {{ newCount }}
                 </span>
               </RouterLink>
             </div>

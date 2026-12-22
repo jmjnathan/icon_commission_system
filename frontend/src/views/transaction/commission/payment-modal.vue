@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import ChildModalWrapper from '../../../components/modal/child-modal-wrapper.vue'
+import MoneyInput from '../../../components/input-text/money-input.vue'
 import { useCommission } from '../../../composables/commission/useCommission'
 import { useToast } from '../../../composables/etc/useToast'
 import { toDateInput } from '../../../utils/format'
@@ -73,7 +74,7 @@ async function handleSubmit() {
 
       <div>
         <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">Jumlah Bayar</label>
-        <input v-model.number="amount" type="number" required min="1" :max="remainingAmount" step="any"
+        <MoneyInput v-model="amount" required :min="1" :max="remainingAmount"
           :readonly="paymentType === 'pelunasan'"
           class="read-only:bg-[#F5EFE3] w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
       </div>

@@ -9,9 +9,9 @@ import (
 )
 
 // GetPainterOrders berisi pesanan di papan kerja, deadline terdekat dulu:
-// yang sedang dikerjakan, dan yang selesai dilukis tetapi belum dikirim.
+// yang menunggu dimulai, sedang dikerjakan, dan selesai tetapi belum dikirim.
 func (u *commissionUsecase) GetPainterOrders() ([]dto.PainterOrderResponse, error) {
-	commissions, err := u.repo.FindByStatus(statusInProgress, statusCompleted)
+	commissions, err := u.repo.FindByStatus(statusPending, statusInProgress, statusCompleted)
 	if err != nil {
 		return nil, err
 	}
@@ -32,6 +32,8 @@ func (u *commissionUsecase) GetPainterOrders() ([]dto.PainterOrderResponse, erro
 			Items:      []dto.PainterItem{},
 			PhotoURLs:  []string{},
 			Revisions:  []dto.PainterRevision{},
+
+			WaitingPayment: commission.Status == statusPending && isWaitingPayment(&commission),
 		}
 		for _, item := range commission.Items {
 			order.Items = append(order.Items, dto.PainterItem{
@@ -69,6 +71,28 @@ func (u *commissionUsecase) GetPainterOrders() ([]dto.PainterOrderResponse, erro
 	}
 
 	return orders, nil
+}
+
+// isWaitingPayment: pengerjaan dimulai setelah ada pembayaran, kecuali
+// pesanannya gratis.
+func isWaitingPayment(commission *entity.Commission) bool {
+	return len(commission.Payments) == 0 && commission.TotalPrice > 0
+}
+
+// StartOrder dipakai pelukis untuk mulai mengerjakan; bahannya keluar dari
+// gudang saat itu juga.
+func (u *commissionUsecase) StartOrder(id uint, username string) error {
+	req := dto.CommissionStatusRequest{Status: statusInProgress}
+	_, err := u.changeStatus(id, req, username, func(commission *entity.Commission) error {
+		if commission.Status != statusPending {
+			return errors.New("pesanan ini tidak sedang menunggu dimulai")
+		}
+		if isWaitingPayment(commission) {
+			return errors.New("pesanan belum bisa dimulai karena DP-nya belum dicatat admin")
+		}
+		return nil
+	})
+	return err
 }
 
 // DeleteOwnProgress dipakai pelukis: hanya foto unggahannya sendiri, dan hanya

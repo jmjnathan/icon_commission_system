@@ -21,7 +21,7 @@ func TestValidateCustomSize(t *testing.T) {
 		{301, 20, false},
 	}
 	for _, tt := range tests {
-		if err := validateCustomSize(tt.length, tt.width); (err == nil) != tt.valid {
+		if err := ValidateCustomSize(tt.length, tt.width); (err == nil) != tt.valid {
 			t.Errorf("%vx%v: %v", tt.length, tt.width, err)
 		}
 	}

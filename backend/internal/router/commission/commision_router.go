@@ -40,6 +40,7 @@ func RegisterSharedRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
 // RegisterPainterRoutes mengubah papan kerja. Admin hanya memantau lewat
 // GET /painter/orders.
 func RegisterPainterRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
+	rg.POST("/painter/orders/:id/start", h.StartOrder)
 	rg.PATCH("/painter/items/:itemId/steps/:step", h.MoveStep)
 	rg.POST("/painter/items/:itemId/gold-leaf", h.AddGoldLeaf)
 	rg.DELETE("/painter/items/:itemId/gold-leaf/:usageId", h.DeleteGoldLeaf)

@@ -43,6 +43,21 @@ import (
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/cashflow/cashout"
 	cashoutUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/cashflow/cashout"
 
+	withdrawalHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/cashflow/withdrawal"
+	withdrawalRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/cashflow/withdrawal"
+	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/cashflow/withdrawal"
+	withdrawalUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/cashflow/withdrawal"
+
+	siteHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/site"
+	siteRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/site"
+	siteRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/site"
+	siteUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/site"
+
+	orderRequestHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/orderrequest"
+	orderRequestRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/orderrequest"
+	orderRequestRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/orderrequest"
+	orderRequestUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/orderrequest"
+
 	inventoryHandlerPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/handler/inventory"
 	inventoryRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/inventory"
 	inventoryRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/inventory"
@@ -52,6 +67,7 @@ import (
 	purchaseOrderRepoPkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/repository/purchasing/purchase-order"
 	purchaseOrderRouter "github.com/nathanchristiawan02/icon-commission-system-backend/internal/router/purchasing/purchase-order"
 	purchaseOrderUsecasePkg "github.com/nathanchristiawan02/icon-commission-system-backend/internal/usecase/purchasing/purchase-order"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -160,6 +176,38 @@ func main() {
 	cashOutUC := cashoutUsecasePkg.NewCashOutUsecase(cashOutRepository)
 	cashOutH := cashoutHandlerPkg.NewCashOutHandler(cashOutUC)
 
+	// Penarikan laba owner
+	withdrawalH := withdrawalHandlerPkg.NewWithdrawalHandler(
+		withdrawalUsecasePkg.NewWithdrawalUsecase(
+			withdrawalRepoPkg.NewWithdrawalRepository(config.DB),
+		),
+	)
+
+	// Landing page
+	siteRepository := siteRepoPkg.NewSiteRepository(config.DB)
+	defaultSite, err := siteUsecasePkg.DefaultContent()
+	if err != nil {
+		log.Fatal("Isi awal landing page tidak valid: ", err)
+	}
+	if err := siteRepository.Seed(defaultSite); err != nil {
+		log.Fatal("Gagal mengisi landing page: ", err)
+	}
+	siteH := siteHandlerPkg.NewSiteHandler(siteUsecasePkg.NewSiteUsecase(siteRepository))
+
+	// Permintaan pesanan dari situs
+	orderRequestH := orderRequestHandlerPkg.NewOrderRequestHandler(
+		orderRequestUsecasePkg.NewOrderRequestUsecase(
+			orderRequestRepoPkg.NewOrderRequestRepository(config.DB),
+			func(tx *gorm.DB) commissionUsecasePkg.CommissionUsecase {
+				return commissionUsecasePkg.NewCommissionUsecase(
+					commissionRepoPkg.NewCommissionRepository(tx),
+					masterRepo.NewMaterialComponentVariantRepository(tx),
+					masterRepo.NewMasterSizeRepository(tx),
+				)
+			},
+		),
+	)
+
 	// Purchase Order
 	purchaseOrderRepository :=
 		purchaseOrderRepoPkg.NewPurchaseOrderRepository(config.DB)
@@ -206,6 +254,8 @@ func main() {
 
 	auth.RegisterAuthRoutes(r, authH)
 	commission.RegisterPublicRoutes(r, commissionH)
+	siteRouter.RegisterPublicRoutes(r, siteH)
+	orderRequestRouter.RegisterPublicRoutes(r, orderRequestH)
 
 	r.Static("/uploads", "./uploads")
 
@@ -256,6 +306,9 @@ func main() {
 			commissionItemMaterialHandler,
 		)
 		cashout.RegisterCashOutRoutes(adminOnly, cashOutH)
+		withdrawal.RegisterWithdrawalRoutes(adminOnly, withdrawalH)
+		siteRouter.RegisterSiteRoutes(adminOnly, siteH)
+		orderRequestRouter.RegisterOrderRequestRoutes(adminOnly, orderRequestH)
 		purchaseOrderRouter.RegisterPurchaseOrderRoutes(
 			adminOnly,
 			purchaseOrderH,

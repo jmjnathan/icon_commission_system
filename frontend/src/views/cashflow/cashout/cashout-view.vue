@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from "vue";
+import MoneyInput from "../../../components/input-text/money-input.vue";
 import {
   Plus,
   Wallet,
+  Landmark,
   TrendingDown,
   TrendingUp,
   Pencil,
@@ -19,6 +21,13 @@ import { useCashOut, type CashOut } from "../../../composables/useCashout.ts";
 import { useCommission } from "../../../composables/commission/useCommission.ts";
 import { useToast } from "../../../composables/etc/useToast";
 import { useConfirm } from "../../../composables/etc/useConfirm";
+import WithdrawalTable from "./withdrawal-table.vue";
+import WithdrawalModal from "./withdrawal-modal.vue";
+import {
+  useWithdrawals,
+  type OwnerWithdrawal,
+} from "../../../composables/useWithdrawals";
+import { useRoute, useRouter } from "vue-router";
 import PaginationComponent from "../../../components/pagination/pagination-component.vue";
 
 interface Column {
@@ -29,6 +38,9 @@ interface Column {
 
 const { items, isLoading, fetchAll, create, update, remove } = useCashOut();
 const { commissions, fetchAll: fetchCommissions } = useCommission();
+const { withdrawals, fetchWithdrawals } = useWithdrawals();
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const { confirm } = useConfirm();
 
@@ -37,7 +49,30 @@ onMounted(async () => {
   await new Promise((resolve) => setTimeout(resolve, 500));
   fetchAll();
   fetchCommissions();
+  fetchWithdrawals().catch(() => toast.error("Gagal memuat penarikan laba"));
 });
+
+// ===== Pengeluaran / Penarikan Laba =====
+const tabs = [
+  { key: "pengeluaran", label: "Pengeluaran" },
+  { key: "penarikan", label: "Penarikan Laba" },
+];
+const activeTab = ref(
+  route.query.tab === "penarikan" ? "penarikan" : "pengeluaran"
+);
+const isWithdrawalTab = computed(() => activeTab.value === "penarikan");
+const showWithdrawalModal = ref(false);
+const editingWithdrawal = ref<OwnerWithdrawal | null>(null);
+
+function selectTab(tab: string) {
+  activeTab.value = tab;
+  router.replace({ query: tab === "penarikan" ? { tab } : {} });
+}
+
+function openWithdrawalModal(item: OwnerWithdrawal | null) {
+  editingWithdrawal.value = item;
+  showWithdrawalModal.value = true;
+}
 
 // ===== Ringkasan Saldo =====
 const totalIncome = computed(() =>
@@ -52,7 +87,14 @@ const totalExpense = computed(() =>
   filteredItems.value.reduce((sum, i) => sum + i.amount, 0)
 );
 
-const balance = computed(() => totalIncome.value - totalExpense.value);
+// Penarikan laba bukan pengeluaran, tetapi uangnya sudah keluar dari kas.
+const totalWithdrawn = computed(() =>
+  filteredWithdrawals.value.reduce((sum, i) => sum + i.amount, 0)
+);
+
+const balance = computed(
+  () => totalIncome.value - totalExpense.value - totalWithdrawn.value
+);
 
 // Tabel
 const columns: Column[] = [
@@ -234,6 +276,15 @@ const filteredItems = computed(() =>
   items.value.filter((item) => isInRange(item.date.split("T")[0]))
 );
 
+const filteredWithdrawals = computed(() =>
+  withdrawals.value.filter((item) => isInRange(item.date.split("T")[0]))
+);
+
+const paginatedWithdrawals = computed(() => {
+  const start = (currentPage.value - 1) * perPage.value;
+  return filteredWithdrawals.value.slice(start, start + perPage.value);
+});
+
 const paginatedItems = computed(() => {
   const start = (currentPage.value - 1) * perPage.value;
   return filteredItems.value.slice(start, start + perPage.value);
@@ -254,7 +305,7 @@ function setThisMonth() {
 const currentPage = ref(1);
 const perPage = ref(50);
 
-watch([filterStartDate, filterEndDate, perPage], () => {
+watch([filterStartDate, filterEndDate, perPage, activeTab], () => {
   currentPage.value = 1;
 });
 </script>
@@ -267,23 +318,25 @@ watch([filterStartDate, filterEndDate, perPage], () => {
           Arus Kas Keluar
         </h1>
         <p class="text-sm text-[#8A7A5C]">
-          Catat pengeluaran yang menggunakan pemasukan dari transaksi komisi.
+          Catat pengeluaran usaha dan transfer laba ke rekening owner.
         </p>
       </div>
       <button
-        @click="openCreateModal"
+        @click="
+          isWithdrawalTab ? openWithdrawalModal(null) : openCreateModal()
+        "
         class="flex items-center gap-2 px-4 py-2 bg-[#7A1F2B] text-white text-sm font-medium rounded-lg hover:bg-[#5F1621] transition">
         <Plus :size="16" />
-        Catat Pengeluaran
+        {{ isWithdrawalTab ? "Catat Penarikan Laba" : "Catat Pengeluaran" }}
       </button>
     </div>
 
     <!-- Ringkasan Saldo -->
-    <div class="grid grid-cols-3 gap-4 mb-8">
+    <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
       <!-- Skeleton -->
       <template v-if="isLoading">
         <div
-          v-for="n in 3"
+          v-for="n in 4"
           :key="`skeleton-${n}`"
           class="bg-white border border-[#E5D9BF] rounded-xl p-4 flex items-center justify-between animate-pulse">
           <div class="flex-1">
@@ -331,6 +384,22 @@ watch([filterStartDate, filterEndDate, perPage], () => {
         <div
           class="bg-white border border-[#E5D9BF] rounded-xl p-4 flex items-center justify-between">
           <div>
+            <p class="text-xs font-medium text-[#3B6FA8] tracking-wide">
+              DITARIK OWNER
+            </p>
+            <p class="text-lg font-semibold text-[#3A2E1F] mt-1">
+              Rp {{ totalWithdrawn.toLocaleString("id-ID") }}
+            </p>
+          </div>
+          <div
+            class="w-10 h-10 rounded-full bg-[#3B6FA8]/15 flex items-center justify-center">
+            <Landmark :size="20" class="text-[#3B6FA8]" />
+          </div>
+        </div>
+
+        <div
+          class="bg-white border border-[#E5D9BF] rounded-xl p-4 flex items-center justify-between">
+          <div>
             <p class="text-xs font-medium text-[#C9A24B] tracking-wide">
               SALDO
             </p>
@@ -346,6 +415,21 @@ watch([filterStartDate, filterEndDate, perPage], () => {
       </template>
     </div>
     <div class="bg-white border border-[#E5D9BF] rounded-xl p-4 mb-6">
+      <div class="flex gap-2 mb-5 border-b border-[#E5D9BF]">
+        <button
+          v-for="tab in tabs"
+          :key="tab.key"
+          type="button"
+          @click="selectTab(tab.key)"
+          class="px-4 py-2.5 -mb-px border-b-2 text-sm font-medium transition"
+          :class="
+            activeTab === tab.key
+              ? 'border-[#7A1F2B] text-[#7A1F2B]'
+              : 'border-transparent text-[#8A7A5C] hover:text-[#3A2E1F]'
+          ">
+          {{ tab.label }}
+        </button>
+      </div>
       <div
         class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <!-- Filter -->
@@ -390,11 +474,21 @@ watch([filterStartDate, filterEndDate, perPage], () => {
           <PaginationComponent
             v-model:current-page="currentPage"
             v-model:per-page="perPage"
-            :total-items="filteredItems.length" />
+            :total-items="
+              isWithdrawalTab
+                ? filteredWithdrawals.length
+                : filteredItems.length
+            " />
         </div>
       </div>
       <div class="mt-4">
+        <WithdrawalTable
+          v-if="isWithdrawalTab"
+          :items="paginatedWithdrawals"
+          :is-loading="isLoading"
+          @edit="openWithdrawalModal" />
         <DataTablesComponent
+          v-else
           :columns="columns"
           :items="paginatedItems"
           :is-loading="isLoading"
@@ -432,6 +526,11 @@ watch([filterStartDate, filterEndDate, perPage], () => {
         </DataTablesComponent>
       </div>
     </div>
+
+    <WithdrawalModal
+      :visible="showWithdrawalModal"
+      :item="editingWithdrawal"
+      @hide="showWithdrawalModal = false" />
 
     <ChildModalWrapper
       :visible="showModal"
@@ -481,9 +580,8 @@ watch([filterStartDate, filterEndDate, perPage], () => {
             <label class="block text-xs font-medium text-[#6B5D45] mb-1.5"
               >Harga Satuan</label
             >
-            <input
-              v-model.number="unitPrice"
-              type="number"
+            <MoneyInput
+              v-model="unitPrice"
               required
               class="w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </div>

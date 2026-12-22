@@ -18,6 +18,7 @@ import {
   type BoardOrder,
   type StepStatus,
 } from "../../composables/commission/useWorkBoard";
+import { useConfirm } from "../../composables/etc/useConfirm";
 import { useToast } from "../../composables/etc/useToast";
 import {
   apiError,
@@ -33,8 +34,9 @@ const props = defineProps<{
   readOnly?: boolean;
 }>();
 
-const { orders, fetchOrders, moveStep } = useWorkBoard();
+const { orders, fetchOrders, startOrder, moveStep } = useWorkBoard();
 const toast = useToast();
+const { confirm } = useConfirm();
 const isLoading = ref(true);
 const errorMessage = ref("");
 
@@ -49,17 +51,17 @@ async function refresh() {
   }
 }
 
-// Revisi dari client bisa masuk saat halaman ini ditinggal.
+// Pesanan baru dan revisi dari client bisa masuk kapan saja.
 function handleVisibility() {
-  if (document.visibilityState === "visible" && !drag.value) refresh();
+  if (document.visibilityState === "visible" && !drag.value && !isMoving.value)
+    refresh();
 }
 
-// Admin memantau tanpa menyentuh apa-apa, jadi papannya diperbarui sendiri.
 let monitorTimer: number | undefined;
 
 onMounted(() => {
   document.addEventListener("visibilitychange", handleVisibility);
-  if (props.readOnly) monitorTimer = window.setInterval(handleVisibility, 30000);
+  monitorTimer = window.setInterval(handleVisibility, 30000);
   refresh();
 });
 onUnmounted(() => {
@@ -74,13 +76,48 @@ interface Work {
   item: BoardItem;
 }
 
+const isPending = (order: BoardOrder) => order.status === "pending";
+
+// Yang belum dimulai ditaruh setelah yang sedang dikerjakan.
 const works = computed<Work[]>(() =>
-  orders.value.flatMap((order) => order.items.map((item) => ({ order, item })))
+  [...orders.value]
+    .sort((a, b) => Number(isPending(a)) - Number(isPending(b)))
+    .flatMap((order) => order.items.map((item) => ({ order, item })))
+);
+const activeWorks = computed(() =>
+  works.value.filter(({ order }) => !isPending(order))
 );
 const selectedId = ref<number | null>(null);
 const current = computed(
   () => works.value.find((w) => w.item.id === selectedId.value) ?? works.value[0]
 );
+
+// Kartu baru bisa digeser setelah pesanannya dimulai.
+const isLocked = computed(
+  () => props.readOnly || (!!current.value && isPending(current.value.order))
+);
+
+async function handleStart(work: Work) {
+  const count = work.order.items.length;
+  const confirmed = await confirm({
+    title: "Mulai Kerjakan",
+    message: `Mulai mengerjakan pesanan #${work.order.id} (${work.order.client_name}, ${count} ikon)? Bahan pesanan ini langsung dikurangi dari stok gudang.`,
+    confirmLabel: "Ya, Mulai",
+  });
+  if (!confirmed) return;
+
+  selectedId.value = work.item.id;
+  isMoving.value = true;
+  try {
+    await startOrder(work.order.id);
+    toast.success(`Pesanan #${work.order.id} mulai dikerjakan`);
+  } catch (err) {
+    toast.error(apiError(err, "Gagal memulai pesanan"));
+  } finally {
+    isMoving.value = false;
+  }
+  await refresh();
+}
 
 function doneCount(item: BoardItem) {
   return item.steps.filter((s) => s.status === "done").length;
@@ -98,10 +135,10 @@ function isLate(order: BoardOrder) {
 const summary = computed(() => {
   const deadlines = orders.value.map((order) => order.deadline).sort();
   return [
-    { label: "Ikon dikerjakan", value: works.value.length, icon: Palette },
+    { label: "Ikon dikerjakan", value: activeWorks.value.length, icon: Palette },
     {
       label: "Tahap berjalan",
-      value: works.value.reduce(
+      value: activeWorks.value.reduce(
         (sum, { item }) =>
           sum + item.steps.filter((s) => s.status === "in_progress").length,
         0
@@ -198,7 +235,7 @@ let justDragged = false;
 function startDrag(event: PointerEvent, step: string) {
   const target = event.target as HTMLElement;
   const onHandle = !!target.closest("[data-handle]");
-  if (props.readOnly || event.button !== 0 || drag.value || target.closest("[data-action]")) return;
+  if (isLocked.value || event.button !== 0 || drag.value || target.closest("[data-action]")) return;
   if (event.pointerType !== "mouse" && !onHandle) return;
 
   justDragged = false;
@@ -279,10 +316,9 @@ function openCard(step: string) {
       <span class="p-4 rounded-full bg-[#C9A24B]/15 text-[#8A6D1F]">
         <Palette :size="28" />
       </span>
-      <p class="font-semibold">Belum ada pesanan yang sedang dikerjakan</p>
+      <p class="font-semibold">Belum ada pesanan</p>
       <p class="text-sm text-[#6B5D45]">
-        Kartunya muncul di sini setelah admin mengubah status pesanan menjadi In
-        Progress.
+        Pesanan muncul di sini begitu dibuat atau disetujui admin.
       </p>
     </div>
 
@@ -330,7 +366,17 @@ function openCard(step: string) {
           <span class="block mt-1 truncate text-sm font-semibold">
             {{ work.item.saint }}
           </span>
-          <span class="flex items-center gap-2 mt-2 text-xs text-[#6B5D45]">
+          <span
+            v-if="isPending(work.order)"
+            class="inline-block mt-2 px-2 py-0.5 rounded-full text-xs font-medium"
+            :class="
+              work.order.waiting_payment
+                ? 'bg-[#C9A24B]/20 text-[#8A6D1F]'
+                : 'bg-[#4C8C5B]/15 text-[#3E744B]'
+            ">
+            {{ work.order.waiting_payment ? "Menunggu DP" : "Siap dikerjakan" }}
+          </span>
+          <span v-else class="flex items-center gap-2 mt-2 text-xs text-[#6B5D45]">
             <span class="flex-1 h-1.5 rounded-full bg-[#E5D9BF] overflow-hidden">
               <span
                 class="block h-full bg-[#4C8C5B]"
@@ -384,6 +430,44 @@ function openCard(step: string) {
         </div>
       </section>
 
+      <section
+        v-if="isPending(current.order)"
+        class="flex flex-wrap items-center justify-between gap-4 p-4 border rounded-xl text-sm"
+        :class="
+          current.order.waiting_payment
+            ? 'bg-[#C9A24B]/10 border-[#C9A24B]'
+            : 'bg-[#4C8C5B]/10 border-[#4C8C5B]'
+        ">
+        <div class="flex-1 min-w-60">
+          <p class="font-semibold">
+            {{
+              current.order.waiting_payment
+                ? "Menunggu DP dari client"
+                : "DP sudah masuk, siap dikerjakan"
+            }}
+          </p>
+          <p class="text-[#6B5D45]">
+            <template v-if="current.order.waiting_payment">
+              Pesanan bisa dimulai setelah admin mencatat pembayarannya.
+            </template>
+            <template v-else-if="readOnly">
+              Menunggu pelukis menekan Mulai Kerjakan.
+            </template>
+            <template v-else>
+              Kartunya bisa digeser setelah pesanan dimulai.
+            </template>
+          </p>
+        </div>
+        <button
+          v-if="!readOnly"
+          type="button"
+          :disabled="current.order.waiting_payment || isMoving"
+          class="flex items-center gap-2 px-5 py-2.5 bg-[#7A1F2B] text-white font-medium rounded-lg hover:bg-[#5F1621] disabled:opacity-40 disabled:cursor-not-allowed"
+          @click="handleStart(current)">
+          <Play :size="16" /> Mulai Kerjakan
+        </button>
+      </section>
+
       <!-- Papan -->
       <div
         class="flex gap-4 overflow-x-auto snap-x snap-mandatory md:grid md:grid-cols-3 md:items-start md:overflow-visible">
@@ -415,11 +499,11 @@ function openCard(step: string) {
               @pointerdown="startDrag($event, card.step)"
               class="p-3 bg-white border border-[#E5D9BF] rounded-lg shadow-sm"
               :class="{
-                'select-none cursor-grab active:cursor-grabbing': !readOnly,
+                'select-none cursor-grab active:cursor-grabbing': !isLocked,
               }">
               <div class="flex items-start gap-2">
                 <span
-                  v-if="!readOnly"
+                  v-if="!isLocked"
                   data-handle
                   class="mt-0.5 text-[#B0A588] touch-none"
                   aria-hidden="true">
@@ -429,7 +513,7 @@ function openCard(step: string) {
                   type="button"
                   @click="openCard(card.step)"
                   class="flex-1 text-left text-sm font-medium hover:text-[#7A1F2B]"
-                  :class="{ 'cursor-[inherit]': !readOnly }">
+                  :class="{ 'cursor-[inherit]': !isLocked }">
                   <span class="text-[#8A7A5C]">{{ card.number }}.</span>
                   {{ stageLabel(card.step) }}
                   <span
@@ -443,7 +527,7 @@ function openCard(step: string) {
                     <MessageSquare :size="12" /> Ada permintaan revisi
                   </span>
                 </button>
-                <span v-if="!readOnly" data-action class="flex gap-1">
+                <span v-if="!isLocked" data-action class="flex gap-1">
                   <button
                     v-if="card.status !== 'todo'"
                     type="button"

@@ -27,6 +27,34 @@ import OrderTrackingView from "../views/public/order-tracking-view.vue";
 import PurchaseOrderFormView from "../views/purchasing/purchase-order/purchase-order-form.vue";
 
 const routes = [
+  // Situs untuk pengunjung, dibuka tanpa login.
+  {
+    path: "/",
+    name: "Landing",
+    component: () => import("../views/public/landing-view.vue"),
+  },
+  {
+    path: "/collections/:id?",
+    name: "Collections",
+    component: () => import("../views/public/collections-view.vue"),
+  },
+  {
+    path: "/order",
+    name: "Order",
+    component: () => import("../views/public/order-view.vue"),
+  },
+  {
+    path: "/website",
+    name: "SiteEditor",
+    component: () => import("../views/website/site-editor-view.vue"),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/website/preview",
+    name: "SitePreview",
+    component: () => import("../views/website/site-preview-view.vue"),
+    meta: { requiresAuth: true },
+  },
   {
     // Dibuka client tanpa login.
     path: "/pantau/:token",
@@ -39,7 +67,7 @@ const routes = [
     component: LoginView,
   },
   {
-    path: "/",
+    path: "/dashboard",
     name: "Dashboard",
     component: DashboardView,
     meta: { requiresAuth: true },
@@ -111,6 +139,13 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: "/transaction/requests",
+    name: "OrderRequests",
+    component: () =>
+      import("../views/transaction/request/order-request-view.vue"),
+    meta: { requiresAuth: true },
+  },
+  {
     path: "/transaction/board",
     name: "WorkBoard",
     component: WorkBoardView,
@@ -171,6 +206,13 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: "/cashflow/withdrawals/:id(\\d+)/document",
+    name: "WithdrawalDocument",
+    component: () =>
+      import("../views/cashflow/cashout/withdrawal-document-view.vue"),
+    meta: { requiresAuth: true },
+  },
+  {
     path: "/cashflow/report",
     name: "FinancialReport",
     component: FinancialReportView,
@@ -207,6 +249,12 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  // Selain link ke bagian halaman, posisi gulir dibiarkan seperti sebelumnya.
+  scrollBehavior: (to) => {
+    const el = to.hash && document.getElementById(to.hash.slice(1));
+    // 112: tinggi header situs yang menempel di atas.
+    return el ? { el, top: 112, behavior: "smooth" } : undefined;
+  },
 });
 
 router.beforeEach((to, _from) => {
@@ -215,13 +263,13 @@ router.beforeEach((to, _from) => {
   if (to.meta.requiresAuth && !token) {
     return "/login";
   } else if (to.name === "Login" && token) {
-    return "/";
+    return "/dashboard";
   }
 
   // Hanya mengatur tampilan; aksesnya sendiri dijaga oleh backend.
   const isPainter = localStorage.getItem("role") === "painter";
   if (to.meta.requiresAuth && isPainter !== !!to.meta.painter) {
-    return isPainter ? "/pelukis" : "/";
+    return isPainter ? "/pelukis" : "/dashboard";
   }
 });
 

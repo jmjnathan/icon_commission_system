@@ -55,6 +55,7 @@ export interface BoardOrder {
   items: BoardItem[];
   photo_urls: string[];
   revisions: BoardRevision[];
+  waiting_payment: boolean;
 }
 
 export interface PainterStock {
@@ -75,6 +76,10 @@ export function useWorkBoard() {
   async function fetchOrders() {
     const response = await api.get("/painter/orders");
     orders.value = response.data.data || [];
+  }
+
+  async function startOrder(orderId: number) {
+    await api.post(`/painter/orders/${orderId}/start`);
   }
 
   async function moveStep(itemId: number, step: string, status: StepStatus) {
@@ -99,6 +104,7 @@ export function useWorkBoard() {
   return {
     orders,
     fetchOrders,
+    startOrder,
     moveStep,
     addGoldLeaf,
     removeGoldLeaf,

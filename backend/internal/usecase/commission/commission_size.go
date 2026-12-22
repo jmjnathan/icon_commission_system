@@ -13,7 +13,7 @@ const (
 	customMaxSide = 300
 )
 
-func validateCustomSize(length, width float64) error {
+func ValidateCustomSize(length, width float64) error {
 	if length <= 0 || width <= 0 {
 		return errors.New("panjang dan lebar ukuran custom wajib diisi")
 	}
@@ -42,7 +42,7 @@ func validateAddOns(size *master.MasterSize, item dto.CommissionItemRequest) err
 // checkSize memastikan item memakai ukuran dari master atau ukuran custom.
 func (u *commissionUsecase) checkSize(item dto.CommissionItemRequest) error {
 	if item.SizeID == nil {
-		return validateCustomSize(item.CustomLength, item.CustomWidth)
+		return ValidateCustomSize(item.CustomLength, item.CustomWidth)
 	}
 
 	size, err := u.sizeRepo.FindByID(*item.SizeID)

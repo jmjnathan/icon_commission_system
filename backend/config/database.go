@@ -7,12 +7,15 @@ import (
 
 	admin "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	cashoutEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/cashflow/cashout"
+	withdrawalEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/cashflow/withdrawal"
 	client "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/client"
 	commissionEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
 	inventoryEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/inventory"
 	master "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master"
 	productEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master/product"
+	orderRequestEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/orderrequest"
 	purchaseOrderEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/purchasing/purchase-order"
+	siteEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/site"
 	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/migration"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -57,12 +60,17 @@ func ConnectDatabase() {
 		&commissionEntity.CommissionItemUsage{},
 		&commissionEntity.CommissionRevision{},
 		&cashoutEntity.CashOut{},
+		&withdrawalEntity.OwnerWithdrawal{},
 		&purchaseOrderEntity.PurchaseOrder{},
 		&purchaseOrderEntity.PurchaseOrderItem{},
 		&purchaseOrderEntity.PurchaseRequest{},
 		&purchaseOrderEntity.GoodsReceipt{},
 		&purchaseOrderEntity.GoodsReceiptItem{},
 		&inventoryEntity.StockMovement{},
+		&siteEntity.SiteContent{},
+		&siteEntity.SiteRevision{},
+		&siteEntity.SiteMedia{},
+		&orderRequestEntity.OrderRequest{},
 	)
 	if err != nil {
 		log.Fatal("Gagal migrate: ", err)

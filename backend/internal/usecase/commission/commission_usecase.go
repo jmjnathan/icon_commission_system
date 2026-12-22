@@ -51,6 +51,7 @@ type CommissionUsecase interface {
 	DeleteProgress(id, progressID uint) error
 	DeleteOwnProgress(id, progressID uint, username string) error
 	GetPainterOrders() ([]dto.PainterOrderResponse, error)
+	StartOrder(id uint, username string) error
 	UpdateShipping(id uint, req dto.CommissionShippingRequest, username string) (*entity.Commission, error)
 	Share(id uint) (string, error)
 	Unshare(id uint) error
@@ -433,13 +434,33 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 	return u.repo.FindByID(id)
 }
 
+// UpdateStatus dipakai admin. Mulai mengerjakan adalah bagian pelukis, lewat
+// StartOrder.
 func (u *commissionUsecase) UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error) {
+	return u.changeStatus(id, req, username, func(commission *entity.Commission) error {
+		if commission.Status == statusPending && req.Status == statusInProgress {
+			return errors.New("pesanan dimulai oleh pelukis dari papan kerjanya")
+		}
+		return nil
+	})
+}
+
+// changeStatus menjalankan check setelah pesanannya dikunci.
+func (u *commissionUsecase) changeStatus(
+	id uint,
+	req dto.CommissionStatusRequest,
+	username string,
+	check func(commission *entity.Commission) error,
+) (*entity.Commission, error) {
 	err := u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
 		previous := commission.Status
 		if previous == req.Status {
 			return nil
 		}
 
+		if err := check(commission); err != nil {
+			return err
+		}
 		if !slices.Contains(allowedTransitions[previous], req.Status) {
 			return fmt.Errorf("status tidak bisa diubah dari %s ke %s", previous, req.Status)
 		}

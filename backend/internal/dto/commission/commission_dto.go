@@ -2,8 +2,11 @@ package commission
 
 type CommissionItemRequest struct {
 	// ID item lama saat mengedit, supaya papan kerjanya tidak terulang dari awal.
-	ID         uint    `json:"id"`
-	SaintID    uint    `json:"saint_id" binding:"required"`
+	ID      uint `json:"id"`
+	SaintID uint `json:"saint_id" binding:"required"`
+	// Hanya dipakai saat menerima permintaan dari website: SaintID 0 dengan nama
+	// ini berarti tokohnya belum ada di Master Data.
+	SaintName  string  `json:"saint_name"`
 	SizeID     *uint   `json:"size_id"` // kosong berarti ukuran custom
 	MaterialID uint    `json:"material_id" binding:"required"`
 	StyleID    uint    `json:"style_id" binding:"required"`

@@ -1,0 +1,86 @@
+{
+  "settings": {
+    "brand": "DOMINIC’S ART",
+    "tagline": "Sub Tutela Matris",
+    "logo": "",
+    "seo_title": "Dominic's Art | Handpainted Sacred Icons",
+    "seo_description": "Handpainted Byzantine icons by Dominic, a Roman Catholic iconographer based in Indonesia. Commission a sacred work for your home or church.",
+    "whatsapp": "",
+    "whatsapp_message": "Hello Dominic's Art, I would like to ask about commissioning an icon.",
+    "footer_text": "For glory of the Lord and His Church",
+    "menu": [
+      { "label": "Our Icons", "url": "#our-icons" },
+      { "label": "Commission", "url": "#commission" },
+      { "label": "Our Story", "url": "#our-story" },
+      { "label": "Sign In/Login", "url": "/login" }
+    ],
+    "socials": [
+      { "label": "@dominics.art2", "url": "https://www.instagram.com/dominics.art2" },
+      { "label": "@christ.nathn", "url": "https://www.instagram.com/christ.nathn" }
+    ]
+  },
+  "sections": [
+    {
+      "id": "home",
+      "type": "hero",
+      "eyebrow": "FOR GLORY OF THE LORD AND HIS CHURCH",
+      "title": "Handpainted",
+      "accent": "Sacred Artworks",
+      "subtitle": "Written by Dominic",
+      "text": "Bringing the traditional Byzantine Icon into your home and your heart.",
+      "image": "/landing/hero.jpg"
+    },
+    {
+      "id": "our-icons",
+      "type": "collections",
+      "eyebrow": "Our Icons Collections",
+      "title": "Sacred Portrait, Windows to Heaven",
+      "button_label": "VIEW ALL COLLECTIONS",
+      "items": [
+        { "id": "our-lord", "title": "ICON OF OUR LORD" },
+        { "id": "theotokos", "title": "ICON OF THEOTOKOS" },
+        { "id": "great-feast", "title": "ICON OF GREAT FEAST" },
+        { "id": "holy-angel", "title": "ICON OF HOLY ANGEL" },
+        { "id": "men-saints", "title": "ICON OF MEN SAINTS" },
+        { "id": "women-saints", "title": "ICON OF WOMEN SAINTS" },
+        { "id": "crucifixes", "title": "ICON OF CRUCIFIXES" }
+      ]
+    },
+    {
+      "id": "quote",
+      "type": "quote",
+      "text": "“I do not worship matter, I worship the God of matter, who became matter for my sake and deigned to inhabit matter, who worked out my salvation through matter. I will not cease from honoring that matter which works for my salvation. I venerate it, though not as God.”",
+      "subtitle": "- St. John of Damascus"
+    },
+    {
+      "id": "testimony",
+      "type": "testimonials",
+      "eyebrow": "Testimony",
+      "title": "What They Say About Us",
+      "button_label": "SHOW MORE"
+    },
+    {
+      "id": "commission",
+      "type": "commission",
+      "eyebrow": "Commission",
+      "title": "A Sacred Work, Made for you!",
+      "text": "Each commissioned icon is a collaboration between the patron and the iconographer — a prayer offered together.",
+      "subtitle": "Ready to Start?",
+      "button_label": "Chat on WhatsApp",
+      "items": [
+        { "id": "step-1", "title": "Consultation", "text": "Share your vision — the subject, size, style, and purpose of the icon. We will guide you through liturgical traditions and options." },
+        { "id": "step-2", "title": "Preparing the Media", "text": "The iconographer prepares the wooden board, applying layers of gesso and sanding it to a smooth finish. This foundational stage takes approximately 1 week." },
+        { "id": "step-3", "title": "Writing and Prayer", "text": "The icon is written over 4-12 weeks, depending on complexity, accompanied by prayer of the iconographer." },
+        { "id": "step-4", "title": "Shipping", "text": "The completed icon is meticulously packaged to ensure its safety during transit. Once ready, it will be shipped to your address, with delivery costs covered by the patron." }
+      ]
+    },
+    {
+      "id": "our-story",
+      "type": "story",
+      "eyebrow": "Our Story",
+      "title": "The Hand Behind the Icons",
+      "text": "As a *Roman Catholic* iconographer based in *Indonesia*, I view each work as a form of visual liturgy. I dedicate my hands to keeping the Byzantine tradition alive within my homeland. Through the medium of wood and gold leaf, my hope is that every icon I write may help the faithful encounter a sacred presence in their daily lives.\n\nUnder the guidance of my mentor, Christian Tombiling, I was formed in the rigorous discipline and spiritual depth of traditional iconography. His mentorship has been instrumental in my journey to preserve the sacred Byzantine canons while serving the Church in Indonesia.",
+      "subtitle": "Follow our journey and witness the process behind each icon:"
+    }
+  ]
+}

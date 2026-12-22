@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import MoneyInput from "../../../components/input-text/money-input.vue";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft, Plus, Pencil, Trash2, Search } from "lucide-vue-next";
 import SidebarAppLayout from "../../../components/layout/sidebar-app-layout.vue";
@@ -1109,11 +1110,8 @@ function formatCurrency(value: number) {
               Unit Price
             </label>
 
-            <input
-              v-model.number="itemUnitPrice"
-              type="number"
-              min="0"
-              step="1"
+            <MoneyInput
+              v-model="itemUnitPrice"
               placeholder="0"
               class="w-full px-4 py-2.5 bg-white border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40 focus:border-[#C9A24B] transition" />
           </div>

@@ -3,6 +3,8 @@
 @theme {
   --font-sans: "Inter", sans-serif;
   --font-serif: "Fraunces", serif;
+  /* Huruf judul landing page, mengikuti desain Figma. */
+  --font-fell: "IM Fell DW Pica", serif;
 }
 
 body {

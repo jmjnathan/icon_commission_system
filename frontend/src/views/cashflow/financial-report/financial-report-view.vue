@@ -14,16 +14,22 @@ import DataTablesComponent, {
   type Column,
 } from "../../../components/tables/data-tables-component.vue";
 import { useCashOut } from "../../../composables/useCashout";
+import {
+  accountLabel,
+  useWithdrawals,
+} from "../../../composables/useWithdrawals";
 import { useCommission } from "../../../composables/commission/useCommission";
 import { remainingAmount } from "../../../utils/payment";
 import { downloadXlsx } from "../../../utils/xlsx";
 
 const { items: cashOuts, fetchAll: fetchCashOuts } = useCashOut();
 const { commissions, fetchAll: fetchCommissions } = useCommission();
+const { withdrawals, fetchWithdrawals } = useWithdrawals();
 
 onMounted(() => {
   fetchCashOuts();
   fetchCommissions();
+  fetchWithdrawals();
 });
 
 // ===== Pemilih Periode =====
@@ -95,6 +101,19 @@ const totalExpense = computed(() =>
 );
 
 const netProfit = computed(() => totalIncome.value - totalExpense.value);
+// Penarikan owner tidak mengurangi laba, hanya sisa laba di kas usaha.
+const withdrawnFromPeriod = computed(() => {
+  const period = `${selectedYear.value}-${String(selectedMonth.value).padStart(
+    2,
+    "0"
+  )}`;
+  return withdrawals.value
+    .filter((w) => w.period === period)
+    .reduce((sum, w) => sum + w.amount, 0);
+});
+const remainingProfit = computed(
+  () => netProfit.value - withdrawnFromPeriod.value
+);
 const isProfit = computed(() => netProfit.value >= 0);
 
 // ===== Rincian per Kategori Pengeluaran =====
@@ -143,7 +162,21 @@ const allTransactions = computed<Transaction[]>(() => {
     amount: e.amount,
   }));
 
-  return [...incomes, ...expenses].sort(
+  const transfers: Transaction[] = withdrawals.value
+    .filter((w) => isInPeriod(w.date))
+    .map((w) => ({
+      date: w.date,
+      type: "out",
+      description: `${w.document_no} ke ${accountLabel(
+        w.to_bank,
+        w.to_number,
+        w.to_holder
+      )}`,
+      category: "Penarikan Laba",
+      amount: w.amount,
+    }));
+
+  return [...incomes, ...expenses, ...transfers].sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
 });
@@ -180,7 +213,7 @@ function handleExportExcel() {
       {
         name: "Ringkasan",
         widths: [32, 18],
-        boldRows: [0, 6, 8],
+        boldRows: [0, 6, 10],
         rows: [
           ["Laporan Keuangan Dominic's Art"],
           [`Periode ${period}`],
@@ -189,6 +222,8 @@ function handleExportExcel() {
           ["Total pengeluaran", totalExpense.value],
           ["Piutang (belum lunas)", totalOutstanding.value],
           ["Laba bersih", netProfit.value],
+          ["Sudah ditarik owner", withdrawnFromPeriod.value],
+          ["Sisa laba di kas usaha", remainingProfit.value],
           [],
           ["Pengeluaran per kategori"],
           ...expenseByCategory.value.map((c) => [c.category, c.total]),
@@ -385,6 +420,30 @@ function paymentStatusLabel(status?: string) {
             :class="isProfit ? 'text-[#4C8C5B]' : 'text-[#B23A32]'" />
         </div>
       </div>
+    </div>
+
+    <!-- Penarikan Laba -->
+    <div
+      class="bg-white border border-[#E5D9BF] rounded-xl p-6 mb-6 flex flex-wrap items-center gap-x-10 gap-y-3 text-sm">
+      <div>
+        <p class="text-[#8A7A5C]">Sudah ditarik owner dari laba bulan ini</p>
+        <p class="mt-0.5 font-semibold text-[#3A2E1F]">
+          Rp {{ formatRupiah(withdrawnFromPeriod) }}
+        </p>
+      </div>
+      <div>
+        <p class="text-[#8A7A5C]">Sisa laba di kas usaha</p>
+        <p
+          class="mt-0.5 font-semibold"
+          :class="remainingProfit < 0 ? 'text-[#B23A32]' : 'text-[#3A2E1F]'">
+          Rp {{ formatRupiah(remainingProfit) }}
+        </p>
+      </div>
+      <RouterLink
+        to="/cashflow/cash-out?tab=penarikan"
+        class="ml-auto font-medium text-[#7A1F2B] hover:underline print:hidden">
+        Lihat penarikan laba
+      </RouterLink>
     </div>
 
     <!-- Rincian per Kategori -->

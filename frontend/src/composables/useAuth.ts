@@ -20,7 +20,7 @@ export function useAuth() {
       const response = await api.post("/login", { username, password });
 
       saveSession(response.data.data);
-      router.push("/");
+      router.push("/dashboard");
     } catch (err: any) {
       errorMessage.value =
         err.response?.data?.error || "Login gagal, coba lagi";

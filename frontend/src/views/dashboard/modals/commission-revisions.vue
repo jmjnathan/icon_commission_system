@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import MoneyInput from "../../../components/input-text/money-input.vue";
 import { Trash2 } from "lucide-vue-next";
 import {
   useCommission,
@@ -18,7 +19,7 @@ const { confirm } = useConfirm();
 
 const revisions = computed(() => props.commission.revisions ?? []);
 const canEdit = computed(() => props.commission.status !== "cancelled");
-const fees = ref<Record<number, number | "">>({});
+const fees = ref<Record<number, number | null>>({});
 const isWorking = ref(false);
 
 function saintOf(revision: CommissionRevision) {
@@ -41,7 +42,7 @@ async function run(action: () => Promise<void>, success: string) {
 
 async function saveFee(revision: CommissionRevision) {
   const fee = fees.value[revision.id];
-  if (fee === "" || fee === undefined) return;
+  if (typeof fee !== "number") return;
   await run(
     () => setRevisionFee(props.commission.id, revision.id, fee),
     "Biaya revisi masuk ke total tagihan"
@@ -101,10 +102,8 @@ async function handleRemove(revision: CommissionRevision) {
             v-if="canEdit"
             @submit.prevent="saveFee(revision)"
             class="flex items-center gap-2">
-            <input
-              v-model.number="fees[revision.id]"
-              type="number"
-              min="0"
+            <MoneyInput
+              v-model="fees[revision.id]"
               required
               :placeholder="revision.fee === null ? 'Biaya (Rp)' : 'Ubah biaya'"
               aria-label="Biaya revisi"

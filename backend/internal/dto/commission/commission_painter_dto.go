@@ -17,6 +17,9 @@ type PainterOrderResponse struct {
 	PhotoURLs  []string      `json:"photo_urls"`
 
 	Revisions []PainterRevision `json:"revisions"`
+
+	// Belum bisa dimulai karena DP-nya belum dicatat admin.
+	WaitingPayment bool `json:"waiting_payment"`
 }
 
 type PainterItem struct {

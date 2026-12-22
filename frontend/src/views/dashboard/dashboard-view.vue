@@ -9,6 +9,7 @@ import {
 } from "vue";
 import { useRouter } from "vue-router";
 import { usePurchaseRequest } from "../../composables/purchasing/usePurchaseRequest";
+import NewOrderRequests from "./new-order-requests.vue";
 import AppLayout from "../../components/layout/sidebar-app-layout.vue";
 import { useCommission } from "../../composables/commission/useCommission.ts";
 import NotificationComponent, {
@@ -26,6 +27,7 @@ import {
   TrendingUp,
   TrendingDown,
   Wallet,
+  Landmark,
 } from "lucide-vue-next";
 import { useToast } from "../../composables/etc/useToast.ts";
 import { useConfirm } from "../../composables/etc/useConfirm.ts";
@@ -35,6 +37,7 @@ import PaymentModal from "../transaction/commission/payment-modal.vue";
 import { remainingAmount, totalPaid } from "../../utils/payment";
 import PaginationComponent from "../../components/pagination/pagination-component.vue";
 import { useCashOut } from "../../composables/useCashout.ts";
+import { useWithdrawals } from "../../composables/useWithdrawals";
 import ProductionCalendar from "../../components/date/producttion-calendar.vue";
 import {
   Chart,
@@ -53,6 +56,7 @@ const {
   isLoading: isLoadingCashOut,
   fetchAll: fetchCashOut,
 } = useCashOut();
+const { withdrawals, fetchWithdrawals } = useWithdrawals();
 const { requests, fetchAll: fetchRequests } = usePurchaseRequest();
 const router = useRouter();
 const username = localStorage.getItem("username") || "Admin";
@@ -62,6 +66,7 @@ onMounted(async () => {
   await new Promise((resolve) => setTimeout(resolve, 500));
   await fetchAll();
   fetchCashOut();
+  fetchWithdrawals();
   // Pengingat ini tambahan; dashboard tetap jalan kalau gagal dimuat.
   fetchRequests().catch(() => {});
   nextTick(() => renderChart());
@@ -81,7 +86,13 @@ const totalExpense = computed(() =>
   cashOutItems.value.reduce((sum, i) => sum + (i.amount || 0), 0)
 );
 
-const balance = computed(() => totalIncome.value - totalExpense.value);
+const totalWithdrawn = computed(() =>
+  withdrawals.value.reduce((sum, w) => sum + w.amount, 0)
+);
+
+const balance = computed(
+  () => totalIncome.value - totalExpense.value - totalWithdrawn.value
+);
 
 const financeStats = computed(() => [
   {
@@ -97,6 +108,13 @@ const financeStats = computed(() => [
     color: "#B23A32",
     bg: "#B23A32",
     icon: TrendingDown,
+  },
+  {
+    label: "DITARIK OWNER",
+    value: `Rp ${totalWithdrawn.value.toLocaleString("id-ID")}`,
+    color: "#3B6FA8",
+    bg: "#3B6FA8",
+    icon: Landmark,
   },
   {
     label: "SALDO SAAT INI",
@@ -169,7 +187,8 @@ const statusLabel: Record<string, string> = {
 
 function nextStatus(current: string) {
   const idx = statusFlow.indexOf(current);
-  if (idx === -1 || idx === statusFlow.length - 1) return null;
+  // Pesanan pending dimulai oleh pelukis dari papan kerjanya.
+  if (idx <= 0 || idx === statusFlow.length - 1) return null;
   return statusFlow[idx + 1];
 }
 
@@ -489,17 +508,19 @@ function handleAddPayment(commission: any) {
       </div>
     </div>
 
+    <NewOrderRequests />
+
     <!-- Perhatian Khusus -->
     <NotificationComponent :items="reminders" @open="openReminder" />
 
     <h2 class="text-md font-semibold text-[#3A2E1F] mt-2">
       Monitoring Pemasukan
     </h2>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-2">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mt-2">
       <!-- Skeleton -->
       <template v-if="isFinanceLoading">
         <div
-          v-for="n in 3"
+          v-for="n in 4"
           :key="`finance-skeleton-${n}`"
           class="bg-white border border-[#E5D9BF] rounded-xl p-4 flex items-center justify-between animate-pulse">
           <div class="flex-1">
@@ -608,6 +629,7 @@ function handleAddPayment(commission: any) {
                 <Eye :size="16" />
               </button>
               <button
+                v-if="nextStatus(item.status)"
                 @click="handleAdvanceStatus(item)"
                 class="w-8 h-8 flex items-center justify-center rounded-lg bg-[#3B6FA8]/15 text-[#3B6FA8] hover:bg-[#3B6FA8]/25 transition shrink-0"
                 :title="`Ubah ke ${

@@ -16,6 +16,8 @@ const (
 	maxLoginAttempts = 5
 	loginWindow      = 15 * time.Minute
 	maxLoginBody     = 4 << 10
+
+	maxSubmissions = 10
 )
 
 type loginAttempts struct {
@@ -24,6 +26,7 @@ type loginAttempts struct {
 }
 
 type loginLimiter struct {
+	max      int
 	mu       sync.Mutex
 	attempts map[string]loginAttempts
 }
@@ -43,7 +46,7 @@ func (l *loginLimiter) take(key string, now time.Time) bool {
 	if !exists {
 		attempt.until = now.Add(loginWindow)
 	}
-	if attempt.count >= maxLoginAttempts {
+	if attempt.count >= l.max {
 		return false
 	}
 
@@ -60,7 +63,7 @@ func (l *loginLimiter) reset(key string) {
 
 // LimitLogin membatasi tebakan password per username dari satu alamat.
 func LimitLogin() gin.HandlerFunc {
-	limiter := &loginLimiter{attempts: map[string]loginAttempts{}}
+	limiter := &loginLimiter{max: maxLoginAttempts, attempts: map[string]loginAttempts{}}
 
 	return func(c *gin.Context) {
 		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxLoginBody))
@@ -88,5 +91,20 @@ func LimitLogin() gin.HandlerFunc {
 		if c.Writer.Status() == http.StatusOK {
 			limiter.reset(key)
 		}
+	}
+}
+
+// LimitSubmissions membatasi kiriman form pengunjung dari satu alamat.
+func LimitSubmissions() gin.HandlerFunc {
+	limiter := &loginLimiter{max: maxSubmissions, attempts: map[string]loginAttempts{}}
+
+	return func(c *gin.Context) {
+		if !limiter.take(c.ClientIP(), time.Now()) {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error": "Too many requests. Please try again in 15 minutes.",
+			})
+			return
+		}
+		c.Next()
 	}
 }

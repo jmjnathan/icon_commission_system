@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +20,8 @@ const (
 	// Ruang untuk header multipart di luar isi file.
 	maxBodySize = maxFileSize + 1<<20
 )
+
+var errTooLarge = errors.New("Ukuran file maksimal 10 MB")
 
 // Ekstensi ditentukan dari isi file, bukan dari nama kiriman pengguna. Folder
 // uploads bisa dibuka siapa saja, jadi HTML atau SVG tidak boleh masuk.
@@ -35,6 +40,17 @@ func baseURL(c *gin.Context) string {
 }
 
 func UploadFile(c *gin.Context) {
+	fileName, _, ok := SaveImage(c)
+	if !ok {
+		return
+	}
+	fileURL := fmt.Sprintf("%s/uploads/%s", baseURL(c), fileName)
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"file_url": fileURL}})
+}
+
+// SaveImage menyimpan gambar dari field "file" ke folder uploads. Kalau gagal,
+// jawaban errornya sudah dikirim dan ok bernilai false.
+func SaveImage(c *gin.Context) (fileName, originalName string, ok bool) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodySize)
 
 	file, err := c.FormFile("file")
@@ -48,41 +64,60 @@ func UploadFile(c *gin.Context) {
 		return
 	}
 
-	if file.Size > maxFileSize {
+	newFileName, err := StoreImage(c, file)
+	if errors.Is(err, errTooLarge) {
 		respondTooLarge(c)
 		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	return newFileName, file.Filename, true
+}
+
+// LimitBody membatasi isi permintaan untuk sejumlah gambar sekaligus.
+func LimitBody(c *gin.Context, files int64) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, files*maxFileSize+1<<20)
+}
+
+// StoreImage memeriksa isi gambar lalu menyimpannya ke folder uploads.
+func StoreImage(c *gin.Context, file *multipart.FileHeader) (string, error) {
+	if file.Size > maxFileSize {
+		return "", errTooLarge
 	}
 
 	source, err := file.Open()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File tidak bisa dibaca"})
-		return
+		return "", errors.New("File tidak bisa dibaca")
 	}
 	defer source.Close()
 
 	header := make([]byte, 512)
 	n, err := io.ReadFull(source, header)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File kosong atau tidak bisa dibaca"})
-		return
+		return "", errors.New("File kosong atau tidak bisa dibaca")
 	}
 
-	ext, ok := allowedTypes[http.DetectContentType(header[:n])]
-	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File harus berupa gambar JPG, PNG, WebP, atau GIF"})
-		return
+	ext, allowed := allowedTypes[http.DetectContentType(header[:n])]
+	if !allowed {
+		return "", errors.New("File harus berupa gambar JPG, PNG, WebP, atau GIF")
 	}
 
-	newFileName := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
-	savePath := fmt.Sprintf("uploads/%s", newFileName)
-
-	if err := c.SaveUploadedFile(file, savePath); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan file"})
-		return
+	fileName := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
+	if err := c.SaveUploadedFile(file, filepath.Join("uploads", fileName)); err != nil {
+		return "", errors.New("Gagal menyimpan file")
 	}
+	return fileName, nil
+}
 
-	fileURL := fmt.Sprintf("%s/uploads/%s", baseURL(c), newFileName)
-	c.JSON(http.StatusOK, gin.H{"data": gin.H{"file_url": fileURL}})
+// Remove menghapus gambar yang batal dipakai.
+func Remove(paths []string) {
+	for _, path := range paths {
+		if err := os.Remove(filepath.Join("uploads", filepath.Base(path))); err != nil {
+			log.Println("Gagal menghapus file: ", err)
+		}
+	}
 }
 
 func respondTooLarge(c *gin.Context) {
