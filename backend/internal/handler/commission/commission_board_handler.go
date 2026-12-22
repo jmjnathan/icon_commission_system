@@ -74,8 +74,21 @@ func (h *CommissionHandler) ApproveItem(c *gin.Context) {
 	respondDone(c, h.usecase.ApproveItem(c.Param("token"), req.ItemID))
 }
 
+func (h *CommissionHandler) AssignPainter(c *gin.Context) {
+	var req dto.AssignPainterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondDone(c, h.usecase.AssignPainter(paramID(c, "itemId"), req.Painter))
+}
+
 func (h *CommissionHandler) StartOrder(c *gin.Context) {
 	respondDone(c, h.usecase.StartOrder(paramID(c, "id"), c.GetString("username")))
+}
+
+func (h *CommissionHandler) CancelStart(c *gin.Context) {
+	respondDone(c, h.usecase.CancelStart(paramID(c, "id"), c.GetString("username")))
 }
 
 func (h *CommissionHandler) CompleteRevision(c *gin.Context) {

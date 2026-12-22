@@ -52,6 +52,9 @@ func (u *commissionUsecase) MoveStep(itemID uint, step, status, username string)
 		items []entity.CommissionItem,
 		item *entity.CommissionItem,
 	) error {
+		if err := takeItem(tx, item, username); err != nil {
+			return err
+		}
 		return moveStep(tx, commission, items, item, step, status, username)
 	})
 }
@@ -239,6 +242,9 @@ func (u *commissionUsecase) AddGoldLeaf(itemID uint, req dto.GoldLeafRequest, us
 		if commission.Status != statusInProgress {
 			return errNotInProgress
 		}
+		if err := takeItem(tx, item, username); err != nil {
+			return err
+		}
 		if !item.GoldLeaf {
 			return errors.New("ikon ini tidak memakai gold leaf")
 		}
@@ -277,6 +283,9 @@ func (u *commissionUsecase) DeleteGoldLeaf(itemID, usageID uint, username string
 	) error {
 		if commission.Status != statusInProgress {
 			return errNotInProgress
+		}
+		if !canPaint(*item, username) {
+			return errOtherPainter
 		}
 		if statusOfStep(*item, stepGoldLeaf) == stepDone {
 			return errors.New("kartu Gold Leaf sudah selesai, geser dulu ke In Progress")
@@ -385,6 +394,15 @@ func (u *commissionUsecase) CompleteRevision(id, revisionID uint, username strin
 		revision, err := tx.FindRevision(id, revisionID)
 		if err != nil {
 			return err
+		}
+		items, err := tx.FindItems(id)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(items, func(i entity.CommissionItem) bool {
+			return i.ID == revision.CommissionItemID && !canPaint(i, username)
+		}) {
+			return errOtherPainter
 		}
 		if revision.Paid && revision.Fee == nil {
 			return errors.New("biaya revisi ini belum ditentukan admin")

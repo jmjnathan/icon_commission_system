@@ -25,6 +25,10 @@ type CommissionItemRequest struct {
 	RaisedBorderPrice *float64 `json:"raised_border_price" binding:"omitempty,gte=0"`
 	BackMotifPrice    *float64 `json:"back_motif_price" binding:"omitempty,gte=0"`
 
+	// Hanya untuk ikon baru. Ikon lama dipindahkan lewat papan kerja, supaya
+	// form edit yang terlanjur terbuka tidak menimpa pembagian terbaru.
+	Painter string `json:"painter"`
+
 	Materials []CommissionItemMaterialRequest `json:"materials" binding:"dive"`
 }
 

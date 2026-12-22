@@ -6,7 +6,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	dto "github.com/nathanchristiawan02/icon-commission-system-backend/internal/dto/commission"
+	"github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 )
+
+func isPainter(c *gin.Context) bool { return c.GetString("role") == admin.RolePainter }
 
 func (h *CommissionHandler) GetProgress(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
@@ -28,7 +31,7 @@ func (h *CommissionHandler) AddProgress(c *gin.Context) {
 		return
 	}
 
-	result, err := h.usecase.AddProgress(uint(id), req, c.GetString("username"))
+	result, err := h.usecase.AddProgress(uint(id), req, c.GetString("username"), isPainter(c))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -48,7 +51,12 @@ func (h *CommissionHandler) DeleteProgress(c *gin.Context) {
 }
 
 func (h *CommissionHandler) GetPainterOrders(c *gin.Context) {
-	orders, err := h.usecase.GetPainterOrders()
+	// Admin memantau semua ikon.
+	painter := ""
+	if isPainter(c) {
+		painter = c.GetString("username")
+	}
+	orders, err := h.usecase.GetPainterOrders(painter)
 	if err != nil {
 		respondError(c, err)
 		return

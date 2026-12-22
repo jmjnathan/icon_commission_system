@@ -18,6 +18,7 @@ func RegisterCommissionRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler)
 	rg.PUT("/commissions/edit/:id", h.Update)
 	rg.PATCH("/commissions/edit/:id/status", h.UpdateStatus)
 	rg.DELETE("/commissions/delete/:id", h.Delete)
+	rg.PATCH("/commissions/items/:itemId/painter", h.AssignPainter)
 	rg.POST("/commissions/:id/payments", h.AddPayment)
 	rg.DELETE("/commissions/:id/payments/:paymentId", h.DeletePayment)
 }
@@ -41,6 +42,7 @@ func RegisterSharedRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
 // GET /painter/orders.
 func RegisterPainterRoutes(rg *gin.RouterGroup, h *handler.CommissionHandler) {
 	rg.POST("/painter/orders/:id/start", h.StartOrder)
+	rg.POST("/painter/orders/:id/cancel-start", h.CancelStart)
 	rg.PATCH("/painter/items/:itemId/steps/:step", h.MoveStep)
 	rg.POST("/painter/items/:itemId/gold-leaf", h.AddGoldLeaf)
 	rg.DELETE("/painter/items/:itemId/gold-leaf/:usageId", h.DeleteGoldLeaf)

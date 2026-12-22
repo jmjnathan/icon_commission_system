@@ -286,6 +286,12 @@ function paymentTypeLabel(type: string) {
                 Style:
                 <span class="text-[#3A2E1F]">{{ item.style?.name }}</span>
               </p>
+              <p>
+                Pelukis:
+                <span class="text-[#3A2E1F]">{{
+                  item.painter_username || "Belum dibagi"
+                }}</span>
+              </p>
               <p v-if="addOnLabel(item)">
                 Tambahan:
                 <span class="text-[#3A2E1F]">{{ addOnLabel(item) }}</span>

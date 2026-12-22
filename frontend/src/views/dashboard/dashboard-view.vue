@@ -19,6 +19,7 @@ import { formatRupiah } from "../../utils/format";
 import DataTablesComponent from "../../components/tables/data-tables-component.vue";
 import {
   Eye,
+  Undo2,
   Zap,
   Clock,
   CheckCircle2,
@@ -225,6 +226,24 @@ async function handleAdvanceStatus(item: any) {
     toast.success(`Status berhasil diubah menjadi "${statusLabel[next]}"`);
   } catch (err: any) {
     toast.error(err.response?.data?.error || "Gagal mengubah status");
+  }
+}
+
+// Untuk pelukis yang tidak sengaja menekan Mulai Kerjakan.
+async function handleCancelStart(item: any) {
+  const confirmed = await confirm({
+    title: "Batal Mulai",
+    message: `Kembalikan pesanan #${item.id} (${item.client?.name}) ke Pending? Bahannya dikembalikan ke stok gudang, dan kartu yang sudah dikerjakan tetap tersimpan.`,
+    confirmLabel: "Ya, Batalkan",
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    await updateStatus(item.id, "pending");
+    toast.success(`Pesanan #${item.id} kembali ke Pending`);
+  } catch (err: any) {
+    toast.error(err.response?.data?.error || "Gagal membatalkan");
   }
 }
 
@@ -627,6 +646,13 @@ function handleAddPayment(commission: any) {
                 class="w-8 h-8 flex items-center justify-center rounded-lg bg-[#C9A24B]/15 text-[#8A6D1F] hover:bg-[#C9A24B]/25 transition shrink-0"
                 title="Lihat detail">
                 <Eye :size="16" />
+              </button>
+              <button
+                v-if="item.status === 'in_progress'"
+                @click="handleCancelStart(item)"
+                class="w-8 h-8 flex items-center justify-center rounded-lg bg-[#B23A32]/10 text-[#B23A32] hover:bg-[#B23A32]/20 transition shrink-0"
+                title="Batal mulai (kembali ke Pending)">
+                <Undo2 :size="16" />
               </button>
               <button
                 v-if="nextStatus(item.status)"

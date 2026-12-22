@@ -17,6 +17,7 @@ export interface CommissionItem {
   raised_border: boolean;
   hook: boolean;
   back_cover: string;
+  painter_username: string;
   // null: tidak dipilih, atau pesanan lama yang rinciannya belum dicatat.
   gold_leaf_price: number | null;
   raised_border_price: number | null;

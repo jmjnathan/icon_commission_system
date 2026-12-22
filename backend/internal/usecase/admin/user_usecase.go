@@ -87,7 +87,13 @@ func (u *userUsecase) Update(id uint, req dto.UpdateUserRequest, currentID uint)
 	}
 	user.Role = req.Role
 
-	return user, u.repo.Save(user)
+	if err := u.repo.Save(user); err != nil {
+		return nil, err
+	}
+	if user.Role != entity.RolePainter {
+		return user, u.repo.ReleasePainter(user.Username)
+	}
+	return user, nil
 }
 
 func (u *userUsecase) Delete(id, currentID uint) error {
@@ -95,8 +101,12 @@ func (u *userUsecase) Delete(id, currentID uint) error {
 		return errors.New("akun yang sedang dipakai tidak bisa dihapus")
 	}
 
-	if _, err := u.repo.FindByID(id); err != nil {
+	user, err := u.repo.FindByID(id)
+	if err != nil {
 		return err
 	}
-	return u.repo.Delete(id)
+	if err := u.repo.Delete(id); err != nil {
+		return err
+	}
+	return u.repo.ReleasePainter(user.Username)
 }

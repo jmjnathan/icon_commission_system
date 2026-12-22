@@ -32,6 +32,7 @@ export interface BoardItem {
   raised_border: boolean;
   back_cover: string;
   hook: boolean;
+  painter: string; // kosong berarti belum dibagi
   steps: BoardStep[];
   usages: BoardUsage[] | null;
 }
@@ -56,6 +57,7 @@ export interface BoardOrder {
   photo_urls: string[];
   revisions: BoardRevision[];
   waiting_payment: boolean;
+  is_untouched: boolean;
 }
 
 export interface PainterStock {
@@ -78,8 +80,16 @@ export function useWorkBoard() {
     orders.value = response.data.data || [];
   }
 
+  async function assignPainter(itemId: number, painter: string) {
+    await api.patch(`/commissions/items/${itemId}/painter`, { painter });
+  }
+
   async function startOrder(orderId: number) {
     await api.post(`/painter/orders/${orderId}/start`);
+  }
+
+  async function cancelStart(orderId: number) {
+    await api.post(`/painter/orders/${orderId}/cancel-start`);
   }
 
   async function moveStep(itemId: number, step: string, status: StepStatus) {
@@ -105,6 +115,8 @@ export function useWorkBoard() {
     orders,
     fetchOrders,
     startOrder,
+    cancelStart,
+    assignPainter,
     moveStep,
     addGoldLeaf,
     removeGoldLeaf,

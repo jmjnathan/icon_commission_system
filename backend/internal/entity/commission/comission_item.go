@@ -45,6 +45,9 @@ type CommissionItem struct {
 	RaisedBorderPrice *float64 `json:"raised_border_price"`
 	BackMotifPrice    *float64 `json:"back_motif_price"`
 
+	// Pelukis yang mengerjakan ikon ini; kosong berarti belum dibagi.
+	PainterUsername string `gorm:"not null;default:''" json:"painter_username"`
+
 	// Hanya kartu yang sudah pernah digeser di papan kerja.
 	Steps  []CommissionItemStep  `json:"steps" gorm:"foreignKey:CommissionItemID;constraint:-"`
 	Usages []CommissionItemUsage `json:"usages" gorm:"foreignKey:CommissionItemID;constraint:-"`

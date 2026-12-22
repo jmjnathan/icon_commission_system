@@ -47,11 +47,13 @@ type CommissionUsecase interface {
 	GetAll() ([]entity.Commission, error)
 	GetByID(id uint) (*entity.Commission, error)
 	GetProgress(id uint) ([]entity.CommissionProgress, error)
-	AddProgress(id uint, req dto.CommissionProgressRequest, username string) (*entity.CommissionProgress, error)
+	AddProgress(id uint, req dto.CommissionProgressRequest, username string, asPainter bool) (*entity.CommissionProgress, error)
 	DeleteProgress(id, progressID uint) error
 	DeleteOwnProgress(id, progressID uint, username string) error
-	GetPainterOrders() ([]dto.PainterOrderResponse, error)
+	GetPainterOrders(painter string) ([]dto.PainterOrderResponse, error)
+	AssignPainter(itemID uint, painter string) error
 	StartOrder(id uint, username string) error
+	CancelStart(id uint, username string) error
 	UpdateShipping(id uint, req dto.CommissionShippingRequest, username string) (*entity.Commission, error)
 	Share(id uint) (string, error)
 	Unshare(id uint) error
@@ -138,6 +140,10 @@ func (u *commissionUsecase) buildItems(
 			return nil, 0, err
 		}
 
+		if err := u.checkPainter(i.Painter); err != nil {
+			return nil, 0, err
+		}
+
 		if i.SizeID != nil {
 			i.CustomLength, i.CustomWidth = 0, 0
 		}
@@ -184,6 +190,8 @@ func (u *commissionUsecase) buildItems(
 			RaisedBorder: i.RaisedBorder,
 			Hook:         i.Hook,
 			BackCover:    i.BackCover,
+
+			PainterUsername: i.Painter,
 
 			GoldLeafPrice:     priceIf(i.GoldLeaf, i.GoldLeafPrice),
 			RaisedBorderPrice: priceIf(i.RaisedBorder, i.RaisedBorderPrice),
@@ -398,6 +406,14 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 		}
 		finishedOnBoard := commission.Status == statusCompleted && orderStatusOf(previous) == statusCompleted
 
+		for i := range items {
+			for _, old := range previous {
+				if old.ID == items[i].ID {
+					items[i].PainterUsername = old.PainterUsername
+				}
+			}
+		}
+
 		if err := tx.ReplaceItems(id, items); err != nil {
 			return err
 		}
@@ -437,7 +453,7 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 // UpdateStatus dipakai admin. Mulai mengerjakan adalah bagian pelukis, lewat
 // StartOrder.
 func (u *commissionUsecase) UpdateStatus(id uint, req dto.CommissionStatusRequest, username string) (*entity.Commission, error) {
-	return u.changeStatus(id, req, username, func(commission *entity.Commission) error {
+	return u.changeStatus(id, req, username, func(_ repository.CommissionTx, commission *entity.Commission) error {
 		if commission.Status == statusPending && req.Status == statusInProgress {
 			return errors.New("pesanan dimulai oleh pelukis dari papan kerjanya")
 		}
@@ -450,7 +466,7 @@ func (u *commissionUsecase) changeStatus(
 	id uint,
 	req dto.CommissionStatusRequest,
 	username string,
-	check func(commission *entity.Commission) error,
+	check func(tx repository.CommissionTx, commission *entity.Commission) error,
 ) (*entity.Commission, error) {
 	err := u.repo.Mutate(id, func(tx repository.CommissionTx, commission *entity.Commission) error {
 		previous := commission.Status
@@ -458,7 +474,7 @@ func (u *commissionUsecase) changeStatus(
 			return nil
 		}
 
-		if err := check(commission); err != nil {
+		if err := check(tx, commission); err != nil {
 			return err
 		}
 		if !slices.Contains(allowedTransitions[previous], req.Status) {
@@ -527,6 +543,7 @@ func (u *commissionUsecase) AddProgress(
 	id uint,
 	req dto.CommissionProgressRequest,
 	username string,
+	asPainter bool,
 ) (*entity.CommissionProgress, error) {
 	if !isProgressStage(req.Stage) {
 		return nil, errors.New("tahap pengerjaan tidak dikenal")
@@ -538,6 +555,9 @@ func (u *commissionUsecase) AddProgress(
 		}
 		if item.CommissionID != id {
 			return nil, gorm.ErrRecordNotFound
+		}
+		if asPainter && !canPaint(*item, username) {
+			return nil, errOtherPainter
 		}
 	}
 

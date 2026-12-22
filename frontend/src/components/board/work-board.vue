@@ -20,6 +20,8 @@ import {
 } from "../../composables/commission/useWorkBoard";
 import { useConfirm } from "../../composables/etc/useConfirm";
 import { useToast } from "../../composables/etc/useToast";
+import { useCommission } from "../../composables/commission/useCommission";
+import { useUsers } from "../../composables/useUsers";
 import {
   apiError,
   formatDate,
@@ -34,7 +36,7 @@ const props = defineProps<{
   readOnly?: boolean;
 }>();
 
-const { orders, fetchOrders, startOrder, moveStep } = useWorkBoard();
+const { orders, fetchOrders, startOrder, cancelStart, assignPainter, moveStep } = useWorkBoard();
 const toast = useToast();
 const { confirm } = useConfirm();
 const isLoading = ref(true);
@@ -63,6 +65,10 @@ onMounted(() => {
   document.addEventListener("visibilitychange", handleVisibility);
   monitorTimer = window.setInterval(handleVisibility, 30000);
   refresh();
+  if (props.readOnly)
+    fetchUsers().catch((err) =>
+      toast.error(apiError(err, "Gagal memuat daftar pelukis"))
+    );
 });
 onUnmounted(() => {
   window.clearInterval(monitorTimer);
@@ -76,6 +82,58 @@ interface Work {
   item: BoardItem;
 }
 
+// ===== Pembagian pelukis (admin) =====
+const { users, fetchAll: fetchUsers } = useUsers();
+const UNASSIGNED = "";
+// null berarti semua pelukis.
+const painterFilter = ref<string | null>(null);
+
+const allItems = computed(() => orders.value.flatMap((order) => order.items));
+const painters = computed(() =>
+  users.value
+    .filter((user) => user.role === "painter")
+    .map(({ username }) => ({
+      username,
+      count: allItems.value.filter((item) => item.painter === username).length,
+    }))
+);
+const filters = computed(() => [
+  { value: null, label: "Semua", count: allItems.value.length },
+  {
+    value: UNASSIGNED,
+    label: "Belum dibagi",
+    count: allItems.value.filter((item) => !item.painter).length,
+  },
+  ...painters.value.map((p) => ({
+    value: p.username,
+    label: p.username,
+    count: p.count,
+  })),
+]);
+
+const isAssigning = ref(false);
+async function handleAssign(item: BoardItem, event: Event) {
+  const select = event.target as HTMLSelectElement;
+  // Disimpan dulu: render ulang mengembalikan select ke nilai lama.
+  const painter = select.value;
+  isAssigning.value = true;
+  try {
+    await assignPainter(item.id, painter);
+    toast.success(
+      painter
+        ? `${item.saint} dibagikan ke ${painter}`
+        : `${item.saint} belum dibagi`
+    );
+    selectedId.value = item.id;
+  } catch (err) {
+    select.value = item.painter;
+    toast.error(apiError(err, "Gagal membagi ikon"));
+  } finally {
+    isAssigning.value = false;
+  }
+  await refresh();
+}
+
 const isPending = (order: BoardOrder) => order.status === "pending";
 
 // Yang belum dimulai ditaruh setelah yang sedang dikerjakan.
@@ -83,6 +141,10 @@ const works = computed<Work[]>(() =>
   [...orders.value]
     .sort((a, b) => Number(isPending(a)) - Number(isPending(b)))
     .flatMap((order) => order.items.map((item) => ({ order, item })))
+    .filter(
+      ({ item }) =>
+        painterFilter.value === null || item.painter === painterFilter.value
+    )
 );
 const activeWorks = computed(() =>
   works.value.filter(({ order }) => !isPending(order))
@@ -98,10 +160,9 @@ const isLocked = computed(
 );
 
 async function handleStart(work: Work) {
-  const count = work.order.items.length;
   const confirmed = await confirm({
     title: "Mulai Kerjakan",
-    message: `Mulai mengerjakan pesanan #${work.order.id} (${work.order.client_name}, ${count} ikon)? Bahan pesanan ini langsung dikurangi dari stok gudang.`,
+    message: `Mulai mengerjakan pesanan #${work.order.id} (${work.order.client_name})? Bahan pesanan ini langsung dikurangi dari stok gudang.`,
     confirmLabel: "Ya, Mulai",
   });
   if (!confirmed) return;
@@ -113,6 +174,40 @@ async function handleStart(work: Work) {
     toast.success(`Pesanan #${work.order.id} mulai dikerjakan`);
   } catch (err) {
     toast.error(apiError(err, "Gagal memulai pesanan"));
+  } finally {
+    isMoving.value = false;
+  }
+  await refresh();
+}
+
+// Pelukis hanya bisa membatalkan sebelum ada kartu yang dikerjakan; setelah itu
+// lewat admin.
+const canCancelStart = computed(() => {
+  const order = current.value?.order;
+  return order?.status === "in_progress" && (props.readOnly || order.is_untouched);
+});
+const { updateStatus } = useCommission();
+
+async function handleCancelStart(order: BoardOrder) {
+  const confirmed = await confirm({
+    title: "Batal Mulai",
+    message:
+      `Kembalikan pesanan #${order.id} (${order.client_name}) ke Pending? Bahannya dikembalikan ke stok gudang.` +
+      (order.is_untouched
+        ? ""
+        : " Sudah ada kartu yang dikerjakan. Kartunya tetap tersimpan, tapi terkunci sampai pelukis memulainya lagi."),
+    confirmLabel: "Ya, Batalkan",
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  isMoving.value = true;
+  try {
+    if (props.readOnly) await updateStatus(order.id, "pending");
+    else await cancelStart(order.id);
+    toast.success(`Pesanan #${order.id} kembali ke Pending`);
+  } catch (err) {
+    toast.error(apiError(err, "Gagal membatalkan"));
   } finally {
     isMoving.value = false;
   }
@@ -133,7 +228,7 @@ function isLate(order: BoardOrder) {
 }
 
 const summary = computed(() => {
-  const deadlines = orders.value.map((order) => order.deadline).sort();
+  const deadlines = works.value.map(({ order }) => order.deadline).sort();
   return [
     { label: "Ikon dikerjakan", value: activeWorks.value.length, icon: Palette },
     {
@@ -311,13 +406,33 @@ function openCard(step: string) {
       {{ errorMessage }}
     </p>
     <div
-      v-else-if="!current"
+      v-if="readOnly && !isLoading"
+      class="flex flex-wrap gap-2 mb-5 text-sm">
+      <button
+        v-for="option in filters"
+        :key="String(option.value)"
+        type="button"
+        :aria-pressed="painterFilter === option.value"
+        class="px-4 py-2 rounded-lg border font-medium"
+        :class="
+          painterFilter === option.value
+            ? 'bg-[#7A1F2B] border-[#7A1F2B] text-white'
+            : 'bg-white border-[#D9CBB0] text-[#6B5D45] hover:bg-[#FAF6EC]'
+        "
+        @click="painterFilter = option.value">
+        {{ option.label }} ({{ option.count }})
+      </button>
+    </div>
+    <div
+      v-if="!isLoading && !errorMessage && !current"
       class="flex flex-col items-center gap-3 px-6 py-14 bg-white border border-[#E5D9BF] rounded-xl text-center">
       <span class="p-4 rounded-full bg-[#C9A24B]/15 text-[#8A6D1F]">
         <Palette :size="28" />
       </span>
-      <p class="font-semibold">Belum ada pesanan</p>
-      <p class="text-sm text-[#6B5D45]">
+      <p class="font-semibold">
+        {{ painterFilter === null ? "Belum ada pesanan" : "Tidak ada ikon di sini" }}
+      </p>
+      <p v-if="painterFilter === null" class="text-sm text-[#6B5D45]">
         Pesanan muncul di sini begitu dibuat atau disetujui admin.
       </p>
     </div>
@@ -367,6 +482,12 @@ function openCard(step: string) {
             {{ work.item.saint }}
           </span>
           <span
+            v-if="readOnly"
+            class="block mt-0.5 truncate text-xs"
+            :class="work.item.painter ? 'text-[#6B5D45]' : 'font-semibold text-[#8A6D1F]'">
+            {{ work.item.painter || "Belum dibagi" }}
+          </span>
+          <span
             v-if="isPending(work.order)"
             class="inline-block mt-2 px-2 py-0.5 rounded-full text-xs font-medium"
             :class="
@@ -414,7 +535,27 @@ function openCard(step: string) {
           <p v-if="current.order.notes" class="text-[#6B5D45]">
             Catatan pesanan: {{ current.order.notes }}
           </p>
+          <p v-if="!readOnly && !current.item.painter" class="mt-1 text-[#8A6D1F]">
+            Belum dibagi. Ikon ini jadi milikmu begitu kamu menggeser kartunya.
+          </p>
         </div>
+        <label v-if="readOnly" class="text-xs font-medium text-[#6B5D45]">
+          Pelukis
+          <select
+            :key="current.item.id"
+            :value="current.item.painter"
+            :disabled="isAssigning"
+            class="block mt-1.5 min-w-48 px-3 py-2.5 bg-white border border-[#D9CBB0] rounded-lg text-sm text-[#3A2E1F] focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40"
+            @change="handleAssign(current.item, $event)">
+            <option value="">Belum dibagi</option>
+            <option
+              v-for="painter in painters"
+              :key="painter.username"
+              :value="painter.username">
+              {{ painter.username }} ({{ painter.count }} ikon)
+            </option>
+          </select>
+        </label>
         <div v-if="current.order.photo_urls.length" class="flex flex-wrap gap-2">
           <a
             v-for="url in current.order.photo_urls"
@@ -467,6 +608,25 @@ function openCard(step: string) {
           <Play :size="16" /> Mulai Kerjakan
         </button>
       </section>
+
+      <div
+        v-if="canCancelStart"
+        class="flex flex-wrap items-center justify-between gap-3 text-sm text-[#6B5D45]">
+        <p>
+          {{
+            current.order.is_untouched
+              ? "Pesanan sudah dimulai, belum ada kartu yang dikerjakan."
+              : "Pesanan sedang dikerjakan."
+          }}
+        </p>
+        <button
+          type="button"
+          :disabled="isMoving"
+          class="flex items-center gap-2 px-4 py-2 bg-white border border-[#D9CBB0] text-[#B23A32] font-medium rounded-lg hover:bg-[#B23A32]/5 disabled:opacity-50"
+          @click="handleCancelStart(current.order)">
+          <Undo2 :size="16" /> Batal Mulai
+        </button>
+      </div>
 
       <!-- Papan -->
       <div
@@ -573,7 +733,7 @@ function openCard(step: string) {
       <p class="text-xs text-[#8A7A5C]">
         {{
           readOnly
-            ? "Hanya untuk memantau; kartu digeser oleh pelukis. Klik kartu untuk melihat foto, pemakaian bahan, dan permintaan revisi."
+            ? "Kartu digeser oleh pelukis. Klik kartu untuk melihat foto, pemakaian bahan, dan permintaan revisi."
             : "Klik kartu untuk mengunggah foto, mencatat gold leaf, atau melihat permintaan revisi."
         }}
       </p>

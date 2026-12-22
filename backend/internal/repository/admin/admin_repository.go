@@ -13,6 +13,7 @@ type AdminRepository interface {
 	Create(admin *entity.Admin) error
 	Save(admin *entity.Admin) error
 	Delete(id uint) error
+	ReleasePainter(username string) error
 }
 
 type adminRepository struct {
@@ -64,4 +65,15 @@ func (r *adminRepository) Save(admin *entity.Admin) error {
 
 func (r *adminRepository) Delete(id uint) error {
 	return r.db.Delete(&entity.Admin{}, id).Error
+}
+
+// ReleasePainter mengembalikan ikon yang belum dikirim menjadi belum dibagi.
+// Nama di pesanan yang sudah selesai dibiarkan sebagai catatan.
+func (r *adminRepository) ReleasePainter(username string) error {
+	return r.db.Exec(`
+		UPDATE commission_items i SET painter_username = ''
+		FROM commissions c
+		WHERE c.id = i.commission_id
+			AND i.painter_username = ?
+			AND c.status NOT IN ('delivered', 'cancelled')`, username).Error
 }

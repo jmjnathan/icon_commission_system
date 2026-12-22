@@ -1,6 +1,7 @@
 package commission
 
 import (
+	adminEntity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/admin"
 	"slices"
 
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
@@ -16,6 +17,7 @@ type CommissionRepository interface {
 	FindByShareToken(token string) (*entity.Commission, error)
 	FindByStatus(statuses ...string) ([]entity.Commission, error)
 	FindItem(id uint) (*entity.CommissionItem, error)
+	IsPainter(username string) (bool, error)
 	FindProgress(commissionID uint) ([]entity.CommissionProgress, error)
 	Create(commission *entity.Commission) error
 	Mutate(id uint, fn func(tx CommissionTx, commission *entity.Commission) error) error
@@ -41,6 +43,7 @@ type CommissionTx interface {
 	DeleteOwnProgress(commissionID, progressID uint, username string) error
 
 	FindItems(commissionID uint) ([]entity.CommissionItem, error)
+	SetPainter(itemID uint, username string) error
 	SaveStep(itemID uint, step, status, username string) error
 	ReopenShipping(commissionID uint, step string) error
 
@@ -110,6 +113,20 @@ func (r *commissionRepository) FindItem(id uint) (*entity.CommissionItem, error)
 		return nil, err
 	}
 	return &item, nil
+}
+
+func (r *commissionRepository) IsPainter(username string) (bool, error) {
+	var count int64
+	err := r.db.Model(&adminEntity.Admin{}).
+		Where("username = ? AND role = ?", username, adminEntity.RolePainter).
+		Count(&count).Error
+	return count > 0, err
+}
+
+func (t *commissionTx) SetPainter(itemID uint, username string) error {
+	return t.db.Model(&entity.CommissionItem{}).
+		Where("id = ?", itemID).
+		Update("painter_username", username).Error
 }
 
 func (r *commissionRepository) Create(commission *entity.Commission) error {

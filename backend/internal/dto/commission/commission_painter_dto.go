@@ -20,6 +20,9 @@ type PainterOrderResponse struct {
 
 	// Belum bisa dimulai karena DP-nya belum dicatat admin.
 	WaitingPayment bool `json:"waiting_payment"`
+	// Belum ada kartu yang dikerjakan di semua ikonnya, jadi pelukis masih bisa
+	// membatalkan mulainya.
+	IsUntouched bool `json:"is_untouched"`
 }
 
 type PainterItem struct {
@@ -35,6 +38,7 @@ type PainterItem struct {
 
 	BackCover string                       `json:"back_cover"`
 	Hook      bool                         `json:"hook"`
+	Painter   string                       `json:"painter"` // kosong berarti belum dibagi
 	Steps     []entity.CommissionItemStep  `json:"steps"`
 	Usages    []entity.CommissionItemUsage `json:"usages"`
 }
@@ -47,6 +51,10 @@ type PainterRevision struct {
 	NeedsFee  bool       `json:"needs_fee"` // berbayar, tetapi biayanya belum ditentukan admin
 	DoneAt    *time.Time `json:"done_at"`
 	CreatedAt time.Time  `json:"created_at"`
+}
+
+type AssignPainterRequest struct {
+	Painter string `json:"painter"` // kosong untuk melepas
 }
 
 type MoveStepRequest struct {

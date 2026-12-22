@@ -36,6 +36,7 @@ import {
   useOrderRequests,
   type OrderRequestDetail,
 } from "../../../composables/useOrderRequests";
+import { useUsers } from "../../../composables/useUsers";
 import { mediaUrl } from "../../../composables/site/useSite";
 
 const route = useRoute();
@@ -49,6 +50,12 @@ const requestId =
 // Permintaan dari website yang sedang diverifikasi.
 const request = ref<OrderRequestDetail | null>(null);
 const NEW_CLIENT = -1;
+const { users, fetchAll: fetchUsers } = useUsers();
+const painters = computed(() =>
+  users.value.filter((user) => user.role === "painter")
+);
+// Pilihan tambahan saja; ikon tetap bisa dibagi nanti di Papan Kerja.
+onMounted(() => fetchUsers().catch(() => {}));
 const { getRequest, acceptRequest } = useOrderRequests();
 const isLoadingOrder = ref(editId !== null || requestId !== null);
 const toast = useToast();
@@ -154,6 +161,7 @@ onMounted(async () => {
       styleId: item.style_id,
       price: item.price,
       notes: item.notes,
+      painter: "",
       materials: (item.materials || []).map((m) => ({
         id: m.id,
         savedPrice: m.unit_price,
@@ -242,6 +250,7 @@ interface ItemRow {
   styleId: number | null;
   price: number | null;
   notes: string;
+  painter: string; // hanya untuk ikon baru
   materials: ItemMaterialRow[];
 }
 
@@ -261,6 +270,7 @@ function emptyRow(): ItemRow {
     styleId: null,
     price: null,
     notes: "",
+    painter: "",
     materials: [],
   };
 }
@@ -535,6 +545,7 @@ async function handleSubmit() {
         style_id: row.styleId,
         price: row.price,
         notes: row.notes,
+        painter: row.painter,
         materials: row.materials.map((material) => ({
           id: material.id,
           material_component_variant_id: material.materialComponentVariantId,
@@ -879,6 +890,22 @@ const totalPrice = computed(() =>
                     class="accent-[#7A1F2B]" />
                   Pakai pengait
                   <span class="text-xs text-[#8A7A5C]">gratis</span>
+                </label>
+                <label
+                  v-if="!row.id && painters.length > 0"
+                  class="flex items-center gap-2">
+                  Pelukis
+                  <select
+                    v-model="row.painter"
+                    class="px-3 py-2 border border-[#D9CBB0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
+                    <option value="">Belum dibagi</option>
+                    <option
+                      v-for="painter in painters"
+                      :key="painter.id"
+                      :value="painter.username">
+                      {{ painter.username }}
+                    </option>
+                  </select>
                 </label>
               </div>
               <div class="col-span-12">
