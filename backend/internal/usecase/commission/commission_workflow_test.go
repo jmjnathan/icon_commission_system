@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	entity "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/commission"
+	product "github.com/nathanchristiawan02/icon-commission-system-backend/internal/entity/master/product"
 )
 
 func sizedItem(size string) entity.CommissionItem {
@@ -81,6 +82,33 @@ func TestOrderStatus(t *testing.T) {
 	for _, tt := range tests {
 		if got := orderStatusOf(tt.items); got != tt.want {
 			t.Errorf("%s, seharusnya %s", got, tt.want)
+		}
+	}
+}
+
+func TestFitsBoard(t *testing.T) {
+	material, other := uint(1), uint(2)
+	board := product.MasterProduct{MaterialID: &material, BoardLength: 13, BoardWidth: 16}
+	with := func(item entity.CommissionItem, id uint) entity.CommissionItem {
+		item.MaterialID = id
+		return item
+	}
+	tests := []struct {
+		name  string
+		item  entity.CommissionItem
+		board product.MasterProduct
+		want  bool
+	}{
+		{"sama", with(sizedItem("13 x 16"), material), board, true},
+		{"terputar", with(entity.CommissionItem{CustomLength: 16, CustomWidth: 13}, material), board, true},
+		{"ukuran lain", with(sizedItem("15x20"), material), board, false},
+		{"bahan lain", with(sizedItem("13x16"), other), board, false},
+		{"ukuran tak terbaca", with(sizedItem("besar"), material), board, false},
+		{"papan belum diatur", with(sizedItem("13x16"), material), product.MasterProduct{}, false},
+	}
+	for _, tt := range tests {
+		if got := fitsBoard(tt.item, tt.board); got != tt.want {
+			t.Errorf("%s: %v", tt.name, got)
 		}
 	}
 }

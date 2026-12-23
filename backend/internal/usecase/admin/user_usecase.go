@@ -38,6 +38,27 @@ func hashPassword(password string) (string, error) {
 	return string(hashed), err
 }
 
+// checkName merapikan nama dan menolak nama kembar, supaya admin tidak salah
+// memilih pelukis.
+func (u *userUsecase) checkName(name string, exceptID uint) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return "", nil
+	}
+	if len([]rune(name)) > 60 {
+		return "", errors.New("nama maksimal 60 karakter")
+	}
+
+	taken, err := u.repo.NameTaken(name, exceptID)
+	if err != nil {
+		return "", err
+	}
+	if taken {
+		return "", errors.New("nama sudah dipakai pengguna lain, tambahkan pembeda")
+	}
+	return name, nil
+}
+
 func (u *userUsecase) GetAll() ([]entity.Admin, error) {
 	return u.repo.FindAll()
 }
@@ -56,12 +77,17 @@ func (u *userUsecase) Create(req dto.CreateUserRequest) (*entity.Admin, error) {
 		return nil, errors.New("username sudah dipakai")
 	}
 
+	name, err := u.checkName(req.Name, 0)
+	if err != nil {
+		return nil, err
+	}
+
 	hashed, err := hashPassword(req.Password)
 	if err != nil {
 		return nil, err
 	}
 
-	user := &entity.Admin{Username: username, Password: hashed, Role: req.Role}
+	user := &entity.Admin{Username: username, Name: name, Password: hashed, Role: req.Role}
 	return user, u.repo.Create(user)
 }
 
@@ -74,6 +100,12 @@ func (u *userUsecase) Update(id uint, req dto.UpdateUserRequest, currentID uint)
 	user, err := u.repo.FindByID(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if req.Name != nil {
+		if user.Name, err = u.checkName(*req.Name, id); err != nil {
+			return nil, err
+		}
 	}
 
 	if req.Password != "" {

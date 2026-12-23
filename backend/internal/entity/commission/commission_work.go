@@ -13,8 +13,8 @@ type CommissionItemStep struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
-// CommissionItemUsage adalah bahan yang dipakai di papan kerja: linen, flanel,
-// dan pengait dihitung otomatis, gold leaf diisi pelukis.
+// CommissionItemUsage adalah bahan yang dipakai di papan kerja: papan kayu, linen,
+// flanel, dan pengait dihitung otomatis, gold leaf diisi pelukis.
 type CommissionItemUsage struct {
 	ID               uint      `gorm:"primaryKey" json:"id"`
 	CommissionItemID uint      `gorm:"not null;index" json:"commission_item_id"`

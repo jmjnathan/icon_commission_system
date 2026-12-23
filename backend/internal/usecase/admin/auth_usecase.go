@@ -69,6 +69,7 @@ func loginResponse(admin *entity.Admin) (*dto.LoginResponse, error) {
 	return &dto.LoginResponse{
 		Token:    token,
 		Username: admin.Username,
+		Name:     admin.Name,
 		Role:     admin.Role,
 	}, nil
 }

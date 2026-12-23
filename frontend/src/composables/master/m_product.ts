@@ -12,6 +12,9 @@ export interface MasterProduct {
   stock_role: string;
   fabric_width: number;
   pack_size: number;
+  material_id: number | null;
+  board_length: number;
+  board_width: number;
   created_at: string;
   updated_at: string;
 }
@@ -25,6 +28,9 @@ interface CreateProductRequest {
   stock_role: string;
   fabric_width: number;
   pack_size: number;
+  material_id: number | null;
+  board_length: number;
+  board_width: number;
 }
 
 interface UpdateProductRequest {
@@ -37,9 +43,13 @@ interface UpdateProductRequest {
   stock_role: string;
   fabric_width: number;
   pack_size: number;
+  material_id: number | null;
+  board_length: number;
+  board_width: number;
 }
 
 export const stockRoleLabels: Record<string, string> = {
+  wood: "Papan Kayu",
   linen: "Kain Linen",
   flannel: "Kain Flanel",
   hook: "Pengait",

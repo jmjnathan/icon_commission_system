@@ -93,6 +93,7 @@ func ConnectDatabase() {
 	migration.SeedSizePrices(db)
 	migration.SeedBackMotifPrices(db)
 	migration.SeedStockRoles(db)
+	migration.SeedWoodBoards(db)
 
 	DB = db
 }

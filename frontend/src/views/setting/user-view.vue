@@ -7,7 +7,13 @@ import DataTablesComponent, {
 } from "../../components/tables/data-tables-component.vue";
 import ChildModalWrapper from "../../components/modal/child-modal-wrapper.vue";
 import OverlayMenu from "../../components/button/overlay-menu.vue";
-import { roleLabel, roles, useUsers, type User } from "../../composables/useUsers";
+import {
+  roleLabel,
+  roles,
+  userLabel,
+  useUsers,
+  type User,
+} from "../../composables/useUsers";
 import { useToast } from "../../composables/etc/useToast";
 import { useConfirm } from "../../composables/etc/useConfirm";
 import { apiError, formatDate } from "../../utils/format";
@@ -27,6 +33,7 @@ onMounted(async () => {
 
 const columns: Column[] = [
   { key: "aksi", label: "Aksi", align: "center", width: "80px" },
+  { key: "name", label: "Nama" },
   { key: "username", label: "Username" },
   { key: "role", label: "Peran" },
   { key: "created_at", label: "Dibuat" },
@@ -35,6 +42,7 @@ const columns: Column[] = [
 const showModal = ref(false);
 const editing = ref<User | null>(null);
 const username = ref("");
+const name = ref("");
 const password = ref("");
 const role = ref("painter");
 const formError = ref("");
@@ -43,6 +51,7 @@ const isSubmitting = ref(false);
 function openModal(user: User | null) {
   editing.value = user;
   username.value = user?.username ?? "";
+  name.value = user?.name ?? "";
   password.value = "";
   role.value = user?.role ?? "painter";
   formError.value = "";
@@ -55,12 +64,14 @@ async function handleSubmit() {
   try {
     if (editing.value) {
       await update(editing.value.id, {
+        name: name.value,
         role: role.value,
         password: password.value,
       });
     } else {
       await create({
         username: username.value,
+        name: name.value,
         password: password.value,
         role: role.value,
       });
@@ -77,7 +88,7 @@ async function handleSubmit() {
 async function handleDelete(user: User) {
   const confirmed = await confirm({
     title: "Hapus Pengguna",
-    message: `Hapus akun "${user.username}"? Akun ini langsung tidak bisa masuk lagi. Data yang pernah dicatatnya tetap ada.`,
+    message: `Hapus akun "${userLabel(user)}"? Akun ini langsung tidak bisa masuk lagi. Data yang pernah dicatatnya tetap ada.`,
     confirmLabel: "Ya, Hapus",
     danger: true,
   });
@@ -139,8 +150,8 @@ const fieldClass =
         </span>
         <OverlayMenu v-else :items="menuItems(item)" />
       </template>
-      <template #username="{ item }">
-        <span class="font-medium text-[#3A2E1F]">{{ item.username }}</span>
+      <template #name="{ item }">
+        <span class="font-medium text-[#3A2E1F]">{{ item.name || "-" }}</span>
       </template>
       <template #role="{ item }">{{ roleLabel(item.role) }}</template>
       <template #created_at="{ item }">
@@ -157,7 +168,18 @@ const fieldClass =
         @submit.prevent="handleSubmit"
         class="space-y-4 text-xs font-medium text-[#6B5D45]">
         <label class="block">
-          Username
+          Nama{{ role === "painter" ? " Pelukis" : "" }}
+          <input
+            v-model.trim="name"
+            type="text"
+            :required="role === 'painter'"
+            maxlength="60"
+            autocomplete="off"
+            placeholder="Tampil di pilihan pelukis dan kartu ikon"
+            :class="fieldClass" />
+        </label>
+        <label class="block">
+          Username (untuk login)
           <input
             v-model="username"
             type="text"

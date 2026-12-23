@@ -126,10 +126,14 @@ func findOwnItems(tx repository.CommissionTx, id uint, username string) ([]entit
 	return items, nil
 }
 
-// isUntouched berarti belum ada kartu yang dikerjakan atau bahan yang dicatat.
+// isUntouched berarti belum ada kartu yang dikerjakan atau bahan yang dicatat,
+// selain papan kayu yang keluar sendiri saat pesanan dimulai.
 func isUntouched(items []entity.CommissionItem) bool {
 	return !slices.ContainsFunc(items, func(item entity.CommissionItem) bool {
-		return len(item.Usages) > 0 || slices.ContainsFunc(item.Steps, func(s entity.CommissionItemStep) bool {
+		usedMore := slices.ContainsFunc(item.Usages, func(u entity.CommissionItemUsage) bool {
+			return u.Step != stepWood
+		})
+		return usedMore || slices.ContainsFunc(item.Steps, func(s entity.CommissionItemStep) bool {
 			return s.Status != stepTodo
 		})
 	})

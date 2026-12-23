@@ -10,6 +10,7 @@ type AdminRepository interface {
 	FindByID(id uint) (*entity.Admin, error)
 	FindByUsername(username string) (*entity.Admin, error)
 	UsernameTaken(username string) (bool, error)
+	NameTaken(name string, exceptID uint) (bool, error)
 	Create(admin *entity.Admin) error
 	Save(admin *entity.Admin) error
 	Delete(id uint) error
@@ -51,6 +52,15 @@ func (r *adminRepository) UsernameTaken(username string) (bool, error) {
 	var count int64
 	err := r.db.Model(&entity.Admin{}).
 		Where("LOWER(username) = LOWER(?)", username).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// NameTaken juga memeriksa username, karena akun tanpa nama tampil dengan username.
+func (r *adminRepository) NameTaken(name string, exceptID uint) (bool, error) {
+	var count int64
+	err := r.db.Model(&entity.Admin{}).
+		Where("LOWER(COALESCE(NULLIF(name, ''), username)) = LOWER(?) AND id <> ?", name, exceptID).
 		Count(&count).Error
 	return count > 0, err
 }

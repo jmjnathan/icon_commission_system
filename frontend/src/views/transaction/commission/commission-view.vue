@@ -9,7 +9,6 @@ import InputText from "../../../components/input-text/input-text-component.vue";
 import MoneyInput from "../../../components/input-text/money-input.vue";
 import InputNumber from "../../../components/input-text/input-number-component.vue";
 import PhotoPicker from "../../../components/upload-file/upload-photo.vue";
-import ChildModalWrapper from "../../../components/modal/child-modal-wrapper.vue";
 
 import { useCommission } from "../../../composables/commission/useCommission";
 import { useClientApi } from "../../../composables/commission/client_api.ts";
@@ -26,17 +25,14 @@ import {
 } from "../../../utils/pricing";
 import { apiError } from "../../../utils/format";
 import { useToast } from "../../../composables/etc/useToast.ts";
-import {
-  useCommissionItemMaterial,
-  type MaterialComponentVariant,
-} from "../../../composables/commission/useCommissionMaterial.ts";
+import type { MaterialComponentVariant } from "../../../composables/commission/useCommissionMaterial.ts";
 
 import {
   describeRequestItem,
   useOrderRequests,
   type OrderRequestDetail,
 } from "../../../composables/useOrderRequests";
-import { useUsers } from "../../../composables/useUsers";
+import { userLabel, useUsers } from "../../../composables/useUsers";
 import { mediaUrl } from "../../../composables/site/useSite";
 
 const route = useRoute();
@@ -68,17 +64,11 @@ const { items: materials, fetchAll: fetchMaterials } = useMasterMaterial();
 const { items: styles, fetchAll: fetchStyles } = useMasterStyle();
 const { items: saints, fetchAll: fetchSaints } = useMasterSaints();
 
-const {
-  variants: materialVariants,
-  fetchVariants,
-} = useCommissionItemMaterial();
-
 onMounted(async () => {
   await Promise.all([
     fetchClients(),
     fetchSizes(),
     fetchMaterials(),
-    fetchVariants(),
     fetchStyles(),
     fetchSaints(),
   ]);
@@ -376,61 +366,6 @@ function addOnsOf(row: ItemRow) {
   ];
 }
 
-// ===== State modal tambah komponen bahan =====
-const showMaterialModal = ref(false);
-const activeItemIndex = ref<number | null>(null);
-const selectedMaterialVariantId = ref<number | null>(null);
-const materialQuantity = ref<number | null>(null);
-const materialRemark = ref("");
-
-const selectedVariant = computed(() =>
-  materialVariants.value.find(
-    (item) => item.id === selectedMaterialVariantId.value
-  )
-);
-
-const estimatedMaterialCost = computed(() => {
-  if (!selectedVariant.value || !materialQuantity.value) return 0;
-  return selectedVariant.value.unit_price * materialQuantity.value;
-});
-
-function openMaterialModal(index: number) {
-  activeItemIndex.value = index;
-  selectedMaterialVariantId.value = null;
-  materialQuantity.value = null;
-  materialRemark.value = "";
-  showMaterialModal.value = true;
-}
-
-function closeMaterialModal() {
-  activeItemIndex.value = null;
-  selectedMaterialVariantId.value = null;
-  materialQuantity.value = null;
-  materialRemark.value = "";
-  showMaterialModal.value = false;
-}
-
-function addMaterialToItem() {
-  if (activeItemIndex.value === null) return;
-
-  if (
-    !selectedMaterialVariantId.value ||
-    !materialQuantity.value ||
-    materialQuantity.value <= 0
-  ) {
-    toast.error("Komponen bahan dan quantity wajib diisi");
-    return;
-  }
-
-  itemRows.value[activeItemIndex.value].materials.push({
-    materialComponentVariantId: selectedMaterialVariantId.value,
-    quantity: materialQuantity.value,
-    remark: materialRemark.value,
-  });
-
-  closeMaterialModal();
-}
-
 // ===== Format helper =====
 function formatRupiah(value: number) {
   return new Intl.NumberFormat("id-ID", {
@@ -461,11 +396,7 @@ function formatVariantLabel(
 }
 
 function formatMaterialLabel(material: ItemMaterialRow) {
-  const variant =
-    material.savedVariant ??
-    materialVariants.value.find(
-      (item) => item.id === material.materialComponentVariantId
-    );
+  const variant = material.savedVariant;
   if (!variant) return "Komponen tidak ditemukan";
   return formatVariantLabel(variant, material.savedPrice);
 }
@@ -903,7 +834,7 @@ const totalPrice = computed(() =>
                       v-for="painter in painters"
                       :key="painter.id"
                       :value="painter.username">
-                      {{ painter.username }}
+                      {{ userLabel(painter) }}
                     </option>
                   </select>
                 </label>
@@ -915,8 +846,8 @@ const totalPrice = computed(() =>
                   placeholder="Detail khusus untuk item ini" />
               </div>
 
-              <!-- Komponen Bahan -->
-              <div class="col-span-12">
+              <!-- Komponen Bahan: hanya pesanan lama yang pernah mengisinya -->
+              <div v-if="row.materials.length > 0" class="col-span-12">
                 <div
                   class="border border-[#E5D9BF] rounded-lg p-4 bg-[#FBF8F1]">
                   <div class="flex items-center justify-between mb-3">
@@ -925,26 +856,12 @@ const totalPrice = computed(() =>
                         Komponen Bahan
                       </p>
                       <p class="text-xs text-[#8A7A5C] mt-1">
-                        Untuk kayu dan bahan lain. Linen, flanel, pengait, dan
-                        gold leaf tercatat sendiri dari papan kerja.
+                        Dicatat sebelum bahan terpotong otomatis dari gudang.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      @click="openMaterialModal(index)"
-                      class="flex items-center gap-2 px-3 py-1.5 text-sm text-[#7A1F2B] border border-[#7A1F2B]/30 rounded-lg hover:bg-[#7A1F2B]/5 transition">
-                      <Plus :size="14" />
-                      Tambah Bahan
-                    </button>
                   </div>
 
-                  <div
-                    v-if="row.materials.length === 0"
-                    class="text-xs text-[#8A7A5C]">
-                    Belum ada komponen bahan.
-                  </div>
-
-                  <div v-else class="space-y-2">
+                  <div class="space-y-2">
                     <div
                       v-for="(material, materialIndex) in row.materials"
                       :key="materialIndex"
@@ -1053,59 +970,4 @@ const totalPrice = computed(() =>
     </form>
   </AppLayout>
 
-  <ChildModalWrapper
-    :visible="showMaterialModal"
-    header-title="Tambah Komponen Bahan"
-    width-class="w-full max-w-md"
-    @hide="closeMaterialModal">
-    <div class="space-y-4">
-      <SearchableSelect
-        v-model="selectedMaterialVariantId"
-        label="Komponen Bahan"
-        placeholder="Pilih komponen bahan"
-        :options="
-          materialVariants.map((variant) => ({
-            label: formatVariantLabel(variant),
-            value: variant.id,
-          }))
-        " />
-
-      <div v-if="selectedVariant">
-        <label class="block text-xs font-medium text-[#6B5D45] mb-1.5">
-          Harga Satuan
-        </label>
-        <div
-          class="w-full px-4 py-2.5 bg-[#F5EFE3] border border-[#E5D9BF] rounded-lg text-sm text-[#3A2E1F]">
-          {{ formatRupiah(selectedVariant.unit_price) }}
-          / {{ selectedVariant.unit }}
-        </div>
-      </div>
-
-      <InputNumber
-        v-model="materialQuantity"
-        label="Quantity"
-        :max-fraction-digits="3" />
-
-      <InputText
-        v-model="materialRemark"
-        label="Catatan"
-        placeholder="Catatan penggunaan bahan" />
-
-      <div
-        v-if="selectedVariant && materialQuantity"
-        class="bg-[#7A1F2B]/5 border border-[#7A1F2B]/10 rounded-lg p-4">
-        <p class="text-xs text-[#8A7A5C]">Estimasi Material Cost</p>
-        <p class="text-lg font-semibold text-[#7A1F2B] mt-1">
-          Rp {{ estimatedMaterialCost.toLocaleString("id-ID") }}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        @click="addMaterialToItem"
-        class="w-full py-2.5 bg-[#7A1F2B] text-white rounded-lg font-medium hover:bg-[#5F1621] transition">
-        Tambahkan
-      </button>
-    </div>
-  </ChildModalWrapper>
 </template>

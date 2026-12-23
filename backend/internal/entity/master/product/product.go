@@ -7,6 +7,7 @@ const (
 	RoleFlannel    = "flannel"
 	RoleHook       = "hook"
 	RoleGoldLeaf   = "gold_leaf"
+	RoleWood       = "wood"
 	RoleConsumable = "consumable" // kuas, cat, pernis, lem, gesso
 )
 
@@ -15,6 +16,7 @@ var RoleLabels = map[string]string{
 	RoleFlannel:    "Kain Flanel",
 	RoleHook:       "Pengait",
 	RoleGoldLeaf:   "Gold Leaf",
+	RoleWood:       "Papan Kayu",
 	RoleConsumable: "Bahan Habis Pakai",
 }
 
@@ -42,6 +44,12 @@ type MasterProduct struct {
 	StockRole   string  `gorm:"not null;default:''" json:"stock_role"`
 	FabricWidth float64 `gorm:"not null;default:0" json:"fabric_width"` // lebar gulungan kain dalam cm
 	PackSize    float64 `gorm:"not null;default:1" json:"pack_size"`    // isi per satuan beli, misalnya 100 lembar
+
+	// Papan kayu dipilih otomatis untuk ikon dengan bahan media dan ukuran
+	// yang sama. Ukurannya dalam cm.
+	MaterialID  *uint   `json:"material_id"`
+	BoardLength float64 `gorm:"not null;default:0" json:"board_length"`
+	BoardWidth  float64 `gorm:"not null;default:0" json:"board_width"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

@@ -123,7 +123,10 @@ func (u *productUsecase) Create(
 		IsStocked:   req.IsStocked == nil || *req.IsStocked,
 		MinStock:    req.MinStock,
 	}
-	if err := applyStockRole(product, req.StockRole, req.FabricWidth, req.PackSize); err != nil {
+	if err := applyStockRole(product, stockSettings{
+		role: req.StockRole, fabricWidth: req.FabricWidth, packSize: req.PackSize,
+		materialID: req.MaterialID, boardLength: req.BoardLength, boardWidth: req.BoardWidth,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -183,7 +186,10 @@ func (u *productUsecase) Update(
 	product.IsActive = req.IsActive
 
 	previousRole, previousUnit := product.StockRole, product.StockUnit()
-	if err := applyStockRole(product, req.StockRole, req.FabricWidth, req.PackSize); err != nil {
+	if err := applyStockRole(product, stockSettings{
+		role: req.StockRole, fabricWidth: req.FabricWidth, packSize: req.PackSize,
+		materialID: req.MaterialID, boardLength: req.BoardLength, boardWidth: req.BoardWidth,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -234,29 +240,45 @@ func (u *productUsecase) Delete(
 	return u.repository.Delete(uint(id))
 }
 
+type stockSettings struct {
+	role                    string
+	fabricWidth, packSize   float64
+	materialID              *uint
+	boardLength, boardWidth float64
+}
+
 // applyStockRole mengisi kegunaan barang beserta satuan yang dipakai untuk
 // menghitung stoknya.
-func applyStockRole(product *entity.MasterProduct, role string, fabricWidth, packSize float64) error {
-	if role != "" && !product.IsStocked {
+func applyStockRole(product *entity.MasterProduct, s stockSettings) error {
+	if s.role != "" && !product.IsStocked {
 		return errors.New("barang yang dipakai di papan kerja harus barang stok")
 	}
 
-	product.StockRole = role
+	product.StockRole = s.role
 	product.FabricWidth = 0
 	product.PackSize = 1
+	product.MaterialID = nil
+	product.BoardLength, product.BoardWidth = 0, 0
 
-	if entity.IsFabric(role) {
-		if fabricWidth <= 0 {
+	if entity.IsFabric(s.role) {
+		if s.fabricWidth <= 0 {
 			return errors.New("lebar kain wajib diisi")
 		}
-		product.FabricWidth = fabricWidth
+		product.FabricWidth = s.fabricWidth
 		product.Unit = "meter"
 	}
-	if role == entity.RoleGoldLeaf {
-		if packSize <= 0 {
+	if s.role == entity.RoleGoldLeaf {
+		if s.packSize <= 0 {
 			return errors.New("isi per pak wajib diisi")
 		}
-		product.PackSize = packSize
+		product.PackSize = s.packSize
+	}
+	if s.role == entity.RoleWood {
+		if s.materialID == nil || s.boardLength <= 0 || s.boardWidth <= 0 {
+			return errors.New("bahan media dan ukuran papan wajib diisi")
+		}
+		product.MaterialID = s.materialID
+		product.BoardLength, product.BoardWidth = s.boardLength, s.boardWidth
 	}
 	return nil
 }
@@ -276,6 +298,9 @@ func mapProductResponse(
 		StockRole:   product.StockRole,
 		FabricWidth: product.FabricWidth,
 		PackSize:    product.PackSize,
+		MaterialID:  product.MaterialID,
+		BoardLength: product.BoardLength,
+		BoardWidth:  product.BoardWidth,
 		CreatedAt:   product.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   product.UpdatedAt.Format(time.RFC3339),
 	}

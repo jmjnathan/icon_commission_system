@@ -43,7 +43,7 @@ function isActive(path: string) {
     (path !== "/pelukis" && route.path.startsWith(`${path}/`))
   );
 }
-const { logout } = useAuth();
+const { logout, displayName, refreshName } = useAuth();
 
 const sidebar = useSidebar();
 const { scrollTop, toggleSidebar, toggleGroup } = sidebar;
@@ -139,7 +139,7 @@ const masterItems = [
   { name: "Product", path: "/master/product", icon: BoxesIcon },
   { name: "Ukuran", path: "/master/size", icon: Ruler },
   { name: "Bahan Media", path: "/master/material", icon: Package },
-  { name: "Component", path: "/master/material-components", icon: Package },
+  // Component (/master/material-components) sengaja disembunyikan: kayu kini diatur di Product.
   { name: "Gaya Lukisan", path: "/master/styles", icon: PaintBucket },
   { name: "Objek Lukisan", path: "/master/saints", icon: PersonStanding },
 ];
@@ -179,14 +179,16 @@ const adminGroups = [
   },
 ];
 
-const username = localStorage.getItem("username") ?? "";
 const isPainter = localStorage.getItem("role") === "painter";
 
 // Jumlah permintaan baru dari website, diperiksa lagi tiap menit.
 const { newCount, fetchCount } = useOrderRequests();
 let countTimer: number | undefined;
 onMounted(() => {
-  if (isPainter) return;
+  if (isPainter) {
+    refreshName().catch(() => {});
+    return;
+  }
   fetchCount();
   countTimer = window.setInterval(fetchCount, 60_000);
 });
@@ -318,16 +320,16 @@ const navGroups = isPainter ? painterGroups : adminGroups;
       <div class="shrink-0 px-3 py-4 border-t border-white/10">
         <div
           v-if="isPainter"
-          :title="isCollapsed ? username : undefined"
+          :title="isCollapsed ? displayName : undefined"
           class="flex items-center gap-3 px-1 pb-3 whitespace-nowrap overflow-hidden">
           <span
             class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full bg-[#C9A24B] text-sm font-semibold text-white">
-            {{ username.charAt(0).toUpperCase() }}
+            {{ displayName.charAt(0).toUpperCase() }}
           </span>
           <span
             class="min-w-0 transition-opacity duration-200"
             :class="{ 'opacity-0': isCollapsed }">
-            <span class="block truncate text-sm font-medium">{{ username }}</span>
+            <span class="block truncate text-sm font-medium">{{ displayName }}</span>
             <span class="block text-xs text-[#A6926A]">Pelukis</span>
           </span>
         </div>

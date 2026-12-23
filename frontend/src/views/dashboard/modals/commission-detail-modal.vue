@@ -19,6 +19,7 @@ import {
 } from "../../../composables/commission/useCommission";
 import { useToast } from "../../../composables/etc/useToast";
 import { useConfirm } from "../../../composables/etc/useConfirm";
+import { useUsers } from "../../../composables/useUsers";
 import { apiError, formatRupiah } from "../../../utils/format";
 import { addOnLabel } from "../../../utils/pricing";
 import { materialCost } from "../../../utils/payment";
@@ -56,6 +57,7 @@ const router = useRouter();
 const toast = useToast();
 const { confirm } = useConfirm();
 const { commissions, cancel, remove } = useCommission();
+const { nameOf, fetchAll: fetchUsers } = useUsers();
 
 // Diambil dari daftar supaya ikut berubah setelah biaya revisi disimpan.
 const current = computed(
@@ -105,6 +107,8 @@ const hasStockMaterials = computed(
 watch([() => props.visible, () => current.value?.id], () => {
   showCancel.value = false;
   returnMaterials.value = true;
+  // Kalau gagal dimuat, yang tampil username-nya.
+  if (props.visible) fetchUsers().catch(() => {});
 });
 
 async function handleCancel() {
@@ -289,7 +293,7 @@ function paymentTypeLabel(type: string) {
               <p>
                 Pelukis:
                 <span class="text-[#3A2E1F]">{{
-                  item.painter_username || "Belum dibagi"
+                  nameOf(item.painter_username) || "Belum dibagi"
                 }}</span>
               </p>
               <p v-if="addOnLabel(item)">
@@ -439,18 +443,14 @@ function paymentTypeLabel(type: string) {
         </button>
       </div>
 
-      <!-- Untung -->
+      <!-- Untung: hanya pesanan lama yang biaya bahannya dicatat -->
       <div
-        v-if="current.status !== 'cancelled'"
+        v-if="current.status !== 'cancelled' && cost !== null"
         class="pt-4 border-t border-[#E5D9BF] space-y-1 text-sm">
         <p
           class="text-xs font-semibold text-[#8A7A5C] uppercase tracking-wide mb-2">
           Perkiraan Untung
         </p>
-        <p v-if="cost === null" class="text-[#8A7A5C]">
-          Bahan belum dicatat, jadi untung belum bisa dihitung.
-        </p>
-        <template v-else>
           <div class="flex justify-between text-[#6B5D45]">
             <span>Total tagihan</span>
             <span>{{ formatRupiah(current.total_price) }}</span>
@@ -465,7 +465,6 @@ function paymentTypeLabel(type: string) {
             <span>Untung</span>
             <span>{{ formatRupiah(profit) }}</span>
           </div>
-        </template>
       </div>
 
       <!-- Aksi -->

@@ -17,6 +17,7 @@ func RegisterMeRoute(rg *gin.RouterGroup, h *handler.AuthHandler) {
 	rg.GET("/me", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"admin_id": c.MustGet("admin_id"),
+			"name":     c.GetString("name"),
 			"username": c.MustGet("username"),
 			"role":     c.MustGet("role"),
 		})

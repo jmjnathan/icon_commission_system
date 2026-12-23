@@ -88,6 +88,9 @@ func (r *productRepository) Update(
 			"stock_role":   product.StockRole,
 			"fabric_width": product.FabricWidth,
 			"pack_size":    product.PackSize,
+			"material_id":  product.MaterialID,
+			"board_length": product.BoardLength,
+			"board_width":  product.BoardWidth,
 		}).Error
 }
 

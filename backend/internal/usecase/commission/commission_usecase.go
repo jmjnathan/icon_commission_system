@@ -428,6 +428,12 @@ func (u *commissionUsecase) Update(id uint, req dto.CommissionRequest, username 
 			return err
 		}
 
+		if usesMaterials(commission.Status) {
+			if err := refreshWood(tx, id, previous, username); err != nil {
+				return err
+			}
+		}
+
 		// Ikon atau pilihan baru menambah kartu yang belum dikerjakan.
 		if finishedOnBoard {
 			current, err := tx.FindItems(id)
@@ -508,6 +514,24 @@ func (u *commissionUsecase) changeStatus(
 
 		if previous == statusPending && req.Status == statusInProgress {
 			if err := tx.LinkMaterialsToStock(id); err != nil {
+				return err
+			}
+			items, err := tx.FindItems(id)
+			if err != nil {
+				return err
+			}
+			if err := useWood(tx, items, username); err != nil {
+				return err
+			}
+		}
+
+		// Papannya dipilih lagi saat pesanan dimulai ulang.
+		if req.Status == statusPending {
+			items, err := tx.FindItems(id)
+			if err != nil {
+				return err
+			}
+			if err := releaseWood(tx, items); err != nil {
 				return err
 			}
 		}

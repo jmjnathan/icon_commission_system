@@ -6,6 +6,7 @@ import {
   stockRoleLabels,
   type MasterProduct,
 } from "../../../composables/master/m_product.ts";
+import { useMasterMaterial } from "../../../composables/master/m_material.ts";
 import { useToast } from "../../../composables/etc/useToast.ts";
 import { useConfirm } from "../../../composables/etc/useConfirm.ts";
 import { Plus, Pencil, Trash2 } from "lucide-vue-next";
@@ -24,6 +25,7 @@ interface Column {
 const { items, isLoading, fetchAll, create, update, remove } =
   useMasterProduct();
 
+const { items: materials, fetchAll: fetchMaterials } = useMasterMaterial();
 const toast = useToast();
 const { confirm } = useConfirm();
 
@@ -44,6 +46,9 @@ const min_stock = ref<number | "">(0);
 const stock_role = ref("");
 const fabric_width = ref<number | "">(100);
 const pack_size = ref<number | "">(100);
+const material_id = ref<number | null>(null);
+const board_length = ref<number | "">("");
+const board_width = ref<number | "">("");
 
 const isFabric = computed(() => ["linen", "flannel"].includes(stock_role.value));
 
@@ -52,6 +57,9 @@ function stockSettings() {
     stock_role: is_stocked.value ? stock_role.value : "",
     fabric_width: Number(fabric_width.value),
     pack_size: Number(pack_size.value),
+    material_id: material_id.value,
+    board_length: Number(board_length.value),
+    board_width: Number(board_width.value),
   };
 }
 
@@ -73,7 +81,7 @@ onMounted(async () => {
 
   try {
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await fetchAll();
+    await Promise.all([fetchAll(), fetchMaterials()]);
   } finally {
     isLoading.value = false;
   }
@@ -167,6 +175,9 @@ function resetForm() {
   stock_role.value = "";
   fabric_width.value = 100;
   pack_size.value = 100;
+  material_id.value = null;
+  board_length.value = "";
+  board_width.value = "";
 
   formError.value = "";
 }
@@ -188,6 +199,9 @@ function openEditModal(item: MasterProduct) {
   stock_role.value = item.stock_role;
   fabric_width.value = item.fabric_width || 100;
   pack_size.value = item.stock_role === "gold_leaf" ? item.pack_size : 100;
+  material_id.value = item.material_id;
+  board_length.value = item.board_length || "";
+  board_width.value = item.board_width || "";
 
   formError.value = "";
   showModal.value = true;
@@ -531,6 +545,41 @@ function buildMenuItems(item: MasterProduct) {
               step="any"
               class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
           </label>
+          <template v-else-if="stock_role === 'wood'">
+            <label>
+              Bahan Media
+              <select
+                v-model="material_id"
+                class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40">
+                <option :value="null" disabled>Pilih bahan media</option>
+                <option v-for="m in materials" :key="m.id" :value="m.id">
+                  {{ m.name }}
+                </option>
+              </select>
+            </label>
+            <label>
+              Panjang Papan (cm)
+              <input
+                v-model.number="board_length"
+                type="number"
+                min="1"
+                step="any"
+                class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+            </label>
+            <label>
+              Lebar Papan (cm)
+              <input
+                v-model.number="board_width"
+                type="number"
+                min="1"
+                step="any"
+                class="mt-1.5 w-full px-4 py-2.5 border border-[#D9CBB0] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#C9A24B]/40" />
+            </label>
+            <p class="col-span-2 font-normal text-[#8A7A5C]">
+              Berkurang 1 untuk tiap ikon dengan bahan dan ukuran yang sama, saat
+              pelukis mulai mengerjakan pesanannya.
+            </p>
+          </template>
           <p v-if="isFabric" class="col-span-2 font-normal text-[#8A7A5C]">
             Dibeli dan distok per meter, jadi unitnya otomatis "meter".
           </p>

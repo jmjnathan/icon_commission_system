@@ -48,6 +48,7 @@ func JWTAuthMiddleware(users repository.AdminRepository) gin.HandlerFunc {
 
 		c.Set("admin_id", user.ID)
 		c.Set("username", user.Username)
+		c.Set("name", user.Name)
 		c.Set("role", user.Role)
 
 		c.Next()

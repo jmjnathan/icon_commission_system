@@ -21,6 +21,7 @@ import {
 import { useConfirm } from "../../composables/etc/useConfirm";
 import { useToast } from "../../composables/etc/useToast";
 import { useCommission } from "../../composables/commission/useCommission";
+import { useAuth } from "../../composables/useAuth";
 import { useUsers } from "../../composables/useUsers";
 import {
   apiError,
@@ -83,7 +84,10 @@ interface Work {
 }
 
 // ===== Pembagian pelukis (admin) =====
-const { users, fetchAll: fetchUsers } = useUsers();
+const { users, nameOf, fetchAll: fetchUsers } = useUsers();
+const { displayName } = useAuth();
+const painterName = (username: string) =>
+  username === props.ownOnly ? displayName.value : nameOf(username);
 const UNASSIGNED = "";
 // null berarti semua pelukis.
 const painterFilter = ref<string | null>(null);
@@ -92,8 +96,9 @@ const allItems = computed(() => orders.value.flatMap((order) => order.items));
 const painters = computed(() =>
   users.value
     .filter((user) => user.role === "painter")
-    .map(({ username }) => ({
+    .map(({ username, name }) => ({
       username,
+      name: name || username,
       count: allItems.value.filter((item) => item.painter === username).length,
     }))
 );
@@ -106,7 +111,7 @@ const filters = computed(() => [
   },
   ...painters.value.map((p) => ({
     value: p.username,
-    label: p.username,
+    label: p.name,
     count: p.count,
   })),
 ]);
@@ -121,7 +126,7 @@ async function handleAssign(item: BoardItem, event: Event) {
     await assignPainter(item.id, painter);
     toast.success(
       painter
-        ? `${item.saint} dibagikan ke ${painter}`
+        ? `${item.saint} dibagikan ke ${painterName(painter)}`
         : `${item.saint} belum dibagi`
     );
     selectedId.value = item.id;
@@ -135,6 +140,9 @@ async function handleAssign(item: BoardItem, event: Event) {
 }
 
 const isPending = (order: BoardOrder) => order.status === "pending";
+// Papan kayu dicatat di tahap pertama saat pesanan dimulai.
+const woodOf = (item: BoardItem) =>
+  item.usages?.find((usage) => usage.step === "persiapan_media")?.product_name;
 
 // Yang belum dimulai ditaruh setelah yang sedang dikerjakan.
 const works = computed<Work[]>(() =>
@@ -482,10 +490,9 @@ function openCard(step: string) {
             {{ work.item.saint }}
           </span>
           <span
-            v-if="readOnly"
             class="block mt-0.5 truncate text-xs"
             :class="work.item.painter ? 'text-[#6B5D45]' : 'font-semibold text-[#8A6D1F]'">
-            {{ work.item.painter || "Belum dibagi" }}
+            {{ painterName(work.item.painter) || "Belum dibagi" }}
           </span>
           <span
             v-if="isPending(work.order)"
@@ -529,6 +536,16 @@ function openCard(step: string) {
           <p v-if="addOnLabel(current.item)" class="font-medium">
             {{ addOnLabel(current.item) }}
           </p>
+          <p v-if="woodOf(current.item)" class="text-[#6B5D45]">
+            Papan dari gudang: {{ woodOf(current.item) }}
+          </p>
+          <p
+            v-else-if="readOnly && !isPending(current.order)"
+            class="text-[#8A6D1F]">
+            Stok papan kayu tidak terpotong untuk ikon ini. Daftarkan papan dengan
+            bahan dan ukuran yang sama di Product supaya pesanan berikutnya
+            terpotong otomatis.
+          </p>
           <p v-if="current.item.notes" class="italic text-[#8A7A5C]">
             {{ current.item.notes }}
           </p>
@@ -552,7 +569,7 @@ function openCard(step: string) {
               v-for="painter in painters"
               :key="painter.username"
               :value="painter.username">
-              {{ painter.username }} ({{ painter.count }} ikon)
+              {{ painter.name }} ({{ painter.count }} ikon)
             </option>
           </select>
         </label>
